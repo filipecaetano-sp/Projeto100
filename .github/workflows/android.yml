@@ -24,7 +24,7 @@ jobs:
         run: |
           if [[ ! -f Projeto100_Android_0.10.0.zip ]]; then
             echo "Arquivo de origem ainda não enviado."
-            echo "ready=false" >> "$GITHUB_OUTPUT"
+            exit 1
           else
             echo "ready=true" >> "$GITHUB_OUTPUT"
             unzip -t Projeto100_Android_0.10.0.zip
