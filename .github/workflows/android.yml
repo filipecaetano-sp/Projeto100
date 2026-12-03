@@ -5,6 +5,7 @@ on:
     paths:
       - 'Projeto100_Android_0.10.0.zip'
       - '.github/workflows/android.yml'
+      - 'ci/clean_ui.py'
   workflow_dispatch:
 permissions:
   contents: read
@@ -43,6 +44,9 @@ jobs:
         run: |
           test -f "$ANDROID_HOME/platforms/android-35/android.jar"
           test -x "$ANDROID_HOME/build-tools/35.0.0/apksigner"
+      - name: Aplicar interface simplificada
+        if: steps.source.outputs.ready == 'true'
+        run: python3 ci/clean_ui.py
       - name: Compilar, testar e validar APK
         if: steps.source.outputs.ready == 'true'
         working-directory: Projeto100
@@ -51,7 +55,7 @@ jobs:
         if: steps.source.outputs.ready == 'true'
         uses: actions/upload-artifact@v4
         with:
-          name: Projeto100-0.10.0-APK
-          path: Projeto100/dist/Projeto100-0.10.0-debug.apk
+          name: Projeto100-0.11.0-APK
+          path: Projeto100/dist/Projeto100-0.11.0-debug.apk
           if-no-files-found: error
           retention-days: 7
