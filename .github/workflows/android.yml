@@ -1,0 +1,51 @@
+name: Compilar Projeto 100
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'Projeto100_Android_0.10.0.zip'
+      - '.github/workflows/android.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: projeto100-build
+  cancel-in-progress: true
+jobs:
+  android:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - name: Verificar pacote de origem
+        id: source
+        shell: bash
+        run: |
+          if [[ ! -f Projeto100_Android_0.10.0.zip ]]; then
+            echo "Arquivo de origem ainda não enviado."
+            echo "ready=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "ready=true" >> "$GITHUB_OUTPUT"
+            unzip -t Projeto100_Android_0.10.0.zip
+            unzip -q Projeto100_Android_0.10.0.zip
+          fi
+      - uses: actions/setup-java@v4
+        if: steps.source.outputs.ready == 'true'
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Instalar SDK 35
+        if: steps.source.outputs.ready == 'true'
+        run: sdkmanager "platforms;android-35" "build-tools;35.0.0"
+      - name: Compilar, testar e validar APK
+        if: steps.source.outputs.ready == 'true'
+        working-directory: Projeto100
+        run: bash scripts/build.sh
+      - name: Disponibilizar APK
+        if: steps.source.outputs.ready == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: Projeto100-0.10.0-APK
+          path: Projeto100/dist/
+          if-no-files-found: error
+          retention-days: 7
