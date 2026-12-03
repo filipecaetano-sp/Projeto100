@@ -7,6 +7,8 @@ on:
       - '.github/workflows/android.yml'
       - 'ci/clean_ui.py'
       - 'ci/premium_ui.py'
+      - 'ci/visual_v13.py'
+      - 'ci/smoke_v13.sh'
   workflow_dispatch:
 permissions:
   contents: read
@@ -51,15 +53,79 @@ jobs:
       - name: Aplicar acabamento premium
         if: steps.source.outputs.ready == 'true'
         run: python3 ci/premium_ui.py
+      - name: Aplicar redesign e recuperar histórico
+        run: python3 ci/visual_v13.py
       - name: Compilar, testar e validar APK
         if: steps.source.outputs.ready == 'true'
         working-directory: Projeto100
         run: bash scripts/build.sh
+      - name: Conferir versão, histórico e assets no binário
+        shell: bash
+        run: |
+          APK=Projeto100/dist/Projeto100-0.13.0-debug.apk
+          "$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging "$APK" | tee /tmp/apk-info.txt
+          grep -F "versionName='0.13.0'" /tmp/apk-info.txt
+          "$ANDROID_HOME/build-tools/35.0.0/aapt" dump resources "$APK" > /tmp/apk-resources.txt
+          grep -q 'drawable/premium_mark' /tmp/apk-resources.txt
+          grep -q 'drawable/premium_scale' /tmp/apk-resources.txt
+          python3 - <<'PY'
+          from zipfile import ZipFile
+          with ZipFile("Projeto100/dist/Projeto100-0.13.0-debug.apk") as z:
+              dex=b"".join(z.read(n) for n in z.namelist() if n.endswith(".dex"))
+              for token in ["PREMIUM", "0.13.0", "2026-08-28", "2026-08-30", "premiumButtonPress", "history_import_v13", "tabSelection"]:
+                  assert token.encode() in dex, "Missing APK marker: "+token
+          PY
       - name: Disponibilizar APK
         if: steps.source.outputs.ready == 'true'
         uses: actions/upload-artifact@v4
         with:
-          name: Projeto100-0.12.0-APK
-          path: Projeto100/dist/Projeto100-0.12.0-debug.apk
+          name: Projeto100-0.13.0-APK
+          path: Projeto100/dist/Projeto100-0.13.0-debug.apk
           if-no-files-found: error
+          retention-days: 7
+
+      - name: Disponibilizar testes instrumentados
+        uses: actions/upload-artifact@v4
+        with:
+          name: Projeto100-0.13.0-AndroidTest
+          path: Projeto100/app/build/outputs/apk/androidTest/debug/*.apk
+          if-no-files-found: error
+          retention-days: 7
+  visual:
+    needs: android
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: actions/download-artifact@v4
+        with:
+          name: Projeto100-0.13.0-APK
+          path: apk
+      - uses: actions/download-artifact@v4
+        with:
+          name: Projeto100-0.13.0-AndroidTest
+          path: android-test
+      - name: Permitir KVM
+        run: |
+          if test -e /dev/kvm; then sudo chmod 666 /dev/kvm; fi
+      - name: Instalar e testar em Android 35
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 35
+          target: google_apis
+          arch: x86_64
+          profile: pixel_6
+          disable-animations: false
+          script: bash ci/smoke_v13.sh
+      - name: Evidência visual real
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: Projeto100-0.13.0-Capturas
+          path: visual-evidence/
+          if-no-files-found: warn
           retention-days: 7
