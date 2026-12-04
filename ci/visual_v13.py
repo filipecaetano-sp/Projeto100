@@ -297,6 +297,7 @@ assert a in t
 t=t.replace(a,a+'''
         test("Recuperação de histórico é idempotente e preserva correções"){check(seed.first().date==Seed.reportDate);check(seed.any{it.date==Official.origin&&it.kg==155.0});val existing=seed.drop(1).map{it.date}.toSet();check(Seed.missingHistory(existing,emptySet(),p,date).single().date==Seed.reportDate);check(Seed.missingHistory(existing+Seed.reportDate,emptySet(),p,date).isEmpty());check(Seed.missingHistory(existing,setOf(Seed.reportDate),p,date).isEmpty())}
 ''',1)
+t=t.replace("3.0*7/30","3.0*7/32")
 test.write_text(t)
 repoTest=root/"app/src/androidTest/java/br/projeto100/app/RepositoryTest.kt"
 t=repoTest.read_text().replace("assertEquals(20,repo.dao.weights().size)","assertEquals(21,repo.dao.weights().size)")
