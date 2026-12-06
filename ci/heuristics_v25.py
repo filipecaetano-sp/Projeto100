@@ -74,6 +74,15 @@ edit(p,'val r=remember(s.profile,s.weights,now,e){RecoveryReview.evaluate(s.prof
             RecoveryReview.Result(RecoveryReview.Status.INSUFFICIENT,"Aguardando avaliação atualizada do plano.")
         else observed
     }''')
+# H6: expose expanded/collapsed state to TalkBack rather than relying on an animated arrow.
+s=p.read_text()
+if "import androidx.compose.ui.semantics.stateDescription" not in s:
+    s=s.replace("import androidx.compose.ui.semantics.semantics\n","import androidx.compose.ui.semantics.semantics\nimport androidx.compose.ui.semantics.stateDescription\n",1)
+a='Row(Modifier.fillMaxWidth().heightIn(min=48.dp).clickable(role=Role.Button){expanded=!expanded}'
+b='Row(Modifier.fillMaxWidth().heightIn(min=48.dp).semantics{stateDescription=if(expanded)"Expandido" else "Recolhido"}.clickable(role=Role.Button){expanded=!expanded}'
+assert a in s,"Fold header missing"
+s=s.replace(a,b,1)
+p.write_text(s)
 # H4: consistent explicit labels across optional fields; retain index mapping and nullable data.
 s=p.read_text()
 for label in ("Em jejum?","Qualidade do sono (1 = ruim, 5 = ótima)","Fadiga (1 = leve, 5 = intensa)","Força percebida","Atividade cotidiana fora dos treinos"):
