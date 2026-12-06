@@ -22,6 +22,7 @@ on:
       - 'ci/recovery_v23.py'
       - 'ci/integrated_v24.py'
       - 'ci/heuristics_v25.py'
+      - 'ci/visual_progress_v26.py'
   workflow_dispatch:
 permissions:
   contents: read
@@ -96,6 +97,8 @@ jobs:
         run: python3 ci/integrated_v24.py
       - name: Aplicar correções da auditoria heurística
         run: python3 ci/heuristics_v25.py
+      - name: Integrar status compacto e gráficos inteligentes
+        run: python3 ci/visual_progress_v26.py
       - name: Compilar, testar e validar APK
         if: steps.source.outputs.ready == 'true'
         working-directory: Projeto100
@@ -103,29 +106,29 @@ jobs:
       - name: Conferir versão, histórico e assets no binário
         shell: bash
         run: |
-          APK=Projeto100/dist/Projeto100-0.20.1-debug.apk
+          APK=Projeto100/dist/Projeto100-0.21.0-debug.apk
           "$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging "$APK" | tee /tmp/apk-info.txt
-          grep -F "versionName='0.20.1'" /tmp/apk-info.txt
+          grep -F "versionName='0.21.0'" /tmp/apk-info.txt
           "$ANDROID_HOME/build-tools/35.0.0/aapt" dump resources "$APK" > /tmp/apk-resources.txt
           grep -q 'drawable/premium_mark' /tmp/apk-resources.txt
           grep -q 'drawable/premium_scale' /tmp/apk-resources.txt
           python3 - <<'PY'
           from zipfile import ZipFile
-          with ZipFile("Projeto100/dist/Projeto100-0.20.1-debug.apk") as z:
+          with ZipFile("Projeto100/dist/Projeto100-0.21.0-debug.apk") as z:
               dex=b"".join(z.read(n) for n in z.namelist() if n.endswith(".dex"))
-              for token in ["PREMIUM", "0.20.1", "2026-08-28", "2026-08-30", "premiumButtonPress", "history_import_v13", "tabSelection", "weigh_in_alarm_v14", "Testar alerta agora", "ProgressInsights", "milestoneProgressV15", "RELATÓRIO MENSAL", "PRÓXIMO MARCO", "history_verified_v16", "reminder_slots", "AdaptiveIntensification", "AieEvidence", "NutritionReview", "ActivityReview", "MetabolicReview", "RecoveryReview", "IntegratedReview", "mealInputError", "Expandido", "Recolhido", "Diagnóstico de recuperação", "Foco: ", "Diagnóstico metabólico", "Diagnóstico de atividade física", "Diagnóstico nutricional", "INTENSIFICAÇÃO ADAPTATIVA", "lastMealMinute", "firstMealMinute", "hunger"]:
+              for token in ["PREMIUM", "0.21.0", "2026-08-28", "2026-08-30", "premiumButtonPress", "history_import_v13", "tabSelection", "weigh_in_alarm_v14", "Testar alerta agora", "ProgressInsights", "milestoneProgressV15", "RELATÓRIO MENSAL", "PRÓXIMO MARCO", "history_verified_v16", "reminder_slots", "AdaptiveIntensification", "AieEvidence", "NutritionReview", "ActivityReview", "MetabolicReview", "RecoveryReview", "IntegratedReview", "VisualProgress", "Status da semana", "Tendência histórica", "Ritmo semanal", "Previsão até 100 kg", "mealInputError", "Expandido", "Recolhido", "Diagnóstico de recuperação", "Foco: ", "Diagnóstico metabólico", "Diagnóstico de atividade física", "Diagnóstico nutricional", "INTENSIFICAÇÃO ADAPTATIVA", "lastMealMinute", "firstMealMinute", "hunger"]:
                   assert token.encode() in dex, "Missing APK marker: "+token
           PY
       - name: Preparar testes locais sem artefatos
         run: |
           mkdir -p apk android-test
-          cp Projeto100/dist/Projeto100-0.20.1-debug.apk apk/
+          cp Projeto100/dist/Projeto100-0.21.0-debug.apk apk/
           cp Projeto100/app/build/outputs/apk/androidTest/debug/*.apk android-test/
       - name: Liberar espaço temporário para emulador
         shell: bash
         run: |
           set -euo pipefail
-          test -s apk/Projeto100-0.20.1-debug.apk
+          test -s apk/Projeto100-0.21.0-debug.apk
           test -n "$(find android-test -name '*.apk' -print -quit)"
           df -h "$HOME"
           # The build has finished; preserve the copied APKs and checksum.
@@ -147,7 +150,7 @@ jobs:
           disk-size: 2048M
           emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -partition-size 2048
           disable-animations: false
-          script: EXPECTED_VERSION=0.20.1 bash ci/verify_android.sh
+          script: EXPECTED_VERSION=0.21.0 bash ci/verify_android.sh
       - name: Publicar APK validado
         id: release
         continue-on-error: true
@@ -156,25 +159,25 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          APK=Projeto100/dist/Projeto100-0.20.1-debug.apk
+          APK=Projeto100/dist/Projeto100-0.21.0-debug.apk
           test -s "$APK"
-          cp "$APK" Projeto100-0.20.1.apk
-          sha256sum Projeto100-0.20.1.apk > Projeto100-0.20.1.apk.sha256
-          TAG="v0.20.1-build-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
-          gh release create "$TAG" Projeto100-0.20.1.apk Projeto100-0.20.1.apk.sha256 \
+          cp "$APK" Projeto100-0.21.0.apk
+          sha256sum Projeto100-0.21.0.apk > Projeto100-0.21.0.apk.sha256
+          TAG="v0.21.0-build-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+          gh release create "$TAG" Projeto100-0.21.0.apk Projeto100-0.21.0.apk.sha256 \
             --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
-            --title "Projeto 100 0.20.1 — build $GITHUB_RUN_NUMBER" \
+            --title "Projeto 100 0.21.0 — build $GITHUB_RUN_NUMBER" \
             --notes "APK compilado, assinado e aprovado nos testes Android. Validação registrada no run $GITHUB_RUN_ID. Faça backup antes de substituir versões com assinatura diferente." \
             --prerelease --latest=false
-          echo "APK: https://github.com/$GITHUB_REPOSITORY/releases/download/$TAG/Projeto100-0.20.1.apk" >> "$GITHUB_STEP_SUMMARY"
+          echo "APK: https://github.com/$GITHUB_REPOSITORY/releases/download/$TAG/Projeto100-0.21.0.apk" >> "$GITHUB_STEP_SUMMARY"
       - name: Distribuição alternativa por artefato
         id: artifact
         if: steps.release.outcome == 'failure'
         continue-on-error: true
         uses: actions/upload-artifact@v4
         with:
-          name: Projeto100-0.20.1-APK
-          path: Projeto100/dist/Projeto100-0.20.1-debug.apk
+          name: Projeto100-0.21.0-APK
+          path: Projeto100/dist/Projeto100-0.21.0-debug.apk
           if-no-files-found: error
           retention-days: 1
       - name: Verificar disponibilização do APK
