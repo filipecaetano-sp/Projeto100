@@ -223,3 +223,29 @@ p.write_text(s.replace('versionCode = 13; versionName = "0.13.0"','versionCode =
 p=root/"scripts/build.sh"
 p.write_text(p.read_text().replace("Projeto100-0.13.0-debug.apk","Projeto100-0.14.0-debug.apk"))
 print("0.14: primary, independent backup, daily slot, recovery, channel and tests")
+
+p=root/"app/src/androidTest/java/br/projeto100/app/ReminderTest.kt"
+p.write_text('''package br.projeto100.app
+
+import android.app.NotificationManager
+import androidx.test.platform.app.InstrumentationRegistry
+import org.junit.Assert.*
+import org.junit.Test
+
+class ReminderTest {
+    @Test fun highPriorityChannelAndTestNotification(){
+        val c=InstrumentationRegistry.getInstrumentation().targetContext
+        val nm=requireNotNull(c.getSystemService(NotificationManager::class.java))
+        assertTrue(Reminder.canNotify(c))
+        assertEquals(NotificationManager.IMPORTANCE_HIGH,nm.getNotificationChannel(Reminder.WEIGH_CHANNEL).importance)
+        assertTrue(Reminder.testAlert(c))
+        assertTrue(nm.activeNotifications.any{it.id==90&&it.notification.channelId==Reminder.WEIGH_CHANNEL})
+        nm.cancel(90)
+    }
+}
+''')
+p=Path("ci/smoke_v13.sh")
+s=p.read_text().replace("PREMIUM • 0.13.0","PREMIUM • 0.14.0")
+s=s.replace('adb shell pm clear br.projeto100.app','adb shell pm clear br.projeto100.app\nadb shell pm grant br.projeto100.app android.permission.POST_NOTIFICATIONS')
+s=s.replace('br.projeto100.app.NavigationTest,br.projeto100.app.RepositoryTest','br.projeto100.app.NavigationTest,br.projeto100.app.RepositoryTest,br.projeto100.app.ReminderTest')
+p.write_text(s)
