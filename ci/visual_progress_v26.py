@@ -28,7 +28,7 @@ object VisualProgress {
     fun reference(d:LocalDate)=if(d in Official.start..Official.end)Official.weight(d) else null
     fun compare(actual:Double,expected:Double,tolerance:Double):Status=when{
         actual<expected-tolerance->Status.ATTENTION
-        actual>=expected->Status.ON_TRACK
+        actual+1e-9>=expected->Status.ON_TRACK
         else->Status.UNCERTAIN
     }
     fun weekly(input:List<Weighing>,now:LocalDate,outliers:Set<LocalDate>,noise:Double):List<Week>{
@@ -66,7 +66,7 @@ object VisualProgress {
         val t=StatisticalCore.trend(xs)
         val safety=SafetyCore.evaluate(p,xs,t)
         val weeks=weekly(xs,now,t.outliers,t.noise)
-        val next=Official.next(w.date)
+        val next=EvaluationPolicy.freshness(w.date,now,w.kg,false).nextEvaluation
         val required=if(next!=null&&w.date>=Official.start&&w.date<Official.end)
             (Official.weight(w.date)-Official.weight(next))*7/days(w.date,next) else null
         val pace=if(t.n>=4&&t.span>=14&&w.date !in t.outliers) -t.daily*7 else null
@@ -74,14 +74,14 @@ object VisualProgress {
         val warning=importantMessages(safety).firstOrNull()
         fun result(status:Status,detail:String,health:String?=warning,urgent:Boolean=false)=Review(status,weeks,pace,required,gap,detail,health,urgent)
         if(safety.level==SafetyCore.Level.URGENT)return result(Status.REVIEW,"Segurança imediata",SafetyCore.URGENT_MESSAGE,true)
-        if(safety.level==SafetyCore.Level.REVIEW)return result(Status.REVIEW,"A evolução precisa de revisão.",warning?:"Revise a recuperação com um profissional.")
+        if(safety.level==SafetyCore.Level.REVIEW)return result(Status.REVIEW,"A evolução precisa de revisão.",warning)
         if(input.any{it.date>now}||days(w.date,now)>7)return result(Status.NO_DATA,"Atualize a pesagem.")
         if(GoalPolicy.needsConfirmation(xs,t)||w.date in t.outliers)return result(Status.UNCERTAIN,"Confirme a última pesagem.")
         if(GoalPolicy.reached(xs,t))return result(Status.REACHED,"Objetivo registrado; acompanhe manutenção.")
         if(w.date<Official.start)return result(Status.BEFORE_PLAN,"O plano começa em "+Official.start+".")
         if(now>Official.end)return result(Status.UNCERTAIN,"Prazo encerrado; revise o planejamento.")
-        val latest=weeks.lastOrNull()?.takeIf{days(it.to,w.date)<=6}
-        if(latest==null||t.noise>1.5)return result(Status.UNCERTAIN,"Aguardando intervalo semanal comparável.")
+        val latest=weeks.lastOrNull()?.takeIf{it.to==w.date}
+        if(latest==null||t.noise>1.5)return result(Status.UNCERTAIN,if(t.noise>1.5)"Oscilações elevadas; aguarde novas pesagens." else "Aguardando intervalo semanal comparável.")
         val prior=weeks.getOrNull(weeks.lastIndex-1)
         val tol=tolerance(t.noise)
         if(latest.status==Status.REVIEW)return result(Status.REVIEW,"Variação rápida a conferir.","Revise uma redução rápida com profissional antes de alterar a rotina.")
@@ -102,6 +102,9 @@ object VisualProgress {
         return classifyForecastDates(f.centralDate,f.conservativeDate,f.optimisticDate,review.status)
     }
     fun classifyForecastDates(central:LocalDate?,conservative:LocalDate?,optimistic:LocalDate?,status:Status):Status {
+        if(optimistic==null && (central!=null||conservative!=null))return Status.UNCERTAIN
+        if(central!=null&&optimistic!=null&&optimistic>central)return Status.UNCERTAIN
+        if(conservative!=null&&(central==null||conservative<central))return Status.UNCERTAIN
         if(central!=null&&central<=Official.end&&conservative!=null&&conservative<=Official.end)return Status.ON_TRACK
         if(status==Status.BEHIND&&(central==null||central>Official.end)&&(optimistic==null||optimistic>Official.end))return Status.BEHIND
         return Status.UNCERTAIN
@@ -146,7 +149,8 @@ private fun usableProgressForecast(s:UiState,now:LocalDate,r:VisualProgress.Revi
     val latest=s.weights.filter{it.date<=now}.maxByOrNull{it.date}?:return null
     val e=s.evaluation?.takeIf{it.current==latest}?:return null
     if(s.weights.any{it.date>now}||days(latest.date,now)>7||r.status in setOf(VisualProgress.Status.REVIEW,VisualProgress.Status.REACHED,VisualProgress.Status.NO_DATA))return null
-    return e.forecast.takeIf{ForecastFeedback.eligibleForecast(it)&&ForecastFeedback.matchesOrigin(it,s.weights)}
+    if(e.planObservation?.pending==true||GoalPolicy.needsConfirmation(s.weights,e.trend)||latest.date in e.trend.outliers)return null
+    return e.forecast.takeIf{ForecastFeedback.eligibleForecast(it)&&it.points.firstOrNull()?.date==latest.date&&ForecastFeedback.matchesOrigin(it,s.weights)&&it.points.all{p->p.optimistic.isFinite()&&p.central.isFinite()&&p.conservative.isFinite()&&p.optimistic<=p.central&&p.central<=p.conservative}}
 }
 @Composable private fun HomeHealthAlert(s:UiState,now:LocalDate){
     val r=remember(s.profile,s.weights,now){VisualProgress.evaluate(s.profile,s.weights,now)}
@@ -164,15 +168,15 @@ private fun usableProgressForecast(s:UiState,now:LocalDate,r:VisualProgress.Revi
             Text(r.status.title,color=progressColor(r.status),fontWeight=FontWeight.Bold,fontSize=22.sp,modifier=Modifier.weight(1f))
             TextButton(onClick=details){Text("Detalhes")}
         }
-        if(r.status in setOf(VisualProgress.Status.ATTENTION,VisualProgress.Status.BEHIND)||r.status==VisualProgress.Status.NO_DATA)Small(r.detail,progressColor(r.status))
-        if(r.status!=VisualProgress.Status.REVIEW&&r.status!=VisualProgress.Status.REACHED){
+        if(r.status in setOf(VisualProgress.Status.ATTENTION,VisualProgress.Status.BEHIND,VisualProgress.Status.NO_DATA,VisualProgress.Status.UNCERTAIN,VisualProgress.Status.BEFORE_PLAN))Small(r.detail,progressColor(r.status))
+        if(r.status !in setOf(VisualProgress.Status.REVIEW,VisualProgress.Status.REACHED,VisualProgress.Status.NO_DATA)){
             Two("Perda estimada / sem",kg(r.pace),"Referência / sem",kg(r.required))
             Small("Previsão para 100 kg: "+(forecast?.let{dateText(it.centralDate)}?:"Ainda não disponível"))
             r.gap?.let{gap->Small("Diferença acumulada: "+kg(kotlin.math.abs(gap))+
                 if(gap>0)" acima do peso planejado" else if(gap<0)" abaixo do peso planejado" else " na referência")}
             val last=s.weights.filter{it.date<=now}.maxByOrNull{it.date}
-            if(last!=null&&last.date<Official.end&&last.kg>Official.goal)
-                Small("Média matemática restante: "+kg((last.kg-Official.goal)*7/days(last.date,Official.end))+"/sem · não é uma prescrição.")
+            if(last!=null&&now>=Official.start&&now<Official.end&&last.kg>Official.goal)
+                Small("Média matemática restante: "+kg((last.kg-Official.goal)*7/days(now,Official.end))+"/sem · não é uma prescrição.")
         }
     }
 }
@@ -330,6 +334,12 @@ s=s[:i]+'''        test("Visual: ritmo comparável, referência e alertas compac
             check(VisualProgress.classifyForecastDates(end.plusWeeks(4),null,end.plusWeeks(1),VisualProgress.Status.BEHIND)==VisualProgress.Status.BEHIND)
             check(VisualProgress.classifyForecastDates(end.plusWeeks(4),null,end.plusWeeks(1),VisualProgress.Status.ON_TRACK)==VisualProgress.Status.UNCERTAIN)
             check(VisualProgress.forecastStatus(null,now,VisualProgress.evaluate(p,xs,now))==VisualProgress.Status.UNCERTAIN)
+            check(VisualProgress.classifyForecastDates(end.minusWeeks(2),end,null,VisualProgress.Status.ON_TRACK)==VisualProgress.Status.UNCERTAIN)
+            check(VisualProgress.classifyForecastDates(end.minusWeeks(2),end,end.plusWeeks(1),VisualProgress.Status.ON_TRACK)==VisualProgress.Status.UNCERTAIN)
+            check(VisualProgress.classifyForecastDates(end,null,null,VisualProgress.Status.BEHIND)==VisualProgress.Status.UNCERTAIN)
+            val later=xs+xs.last().copy(date=now.plusDays(1))
+            check(VisualProgress.evaluate(p,later,now.plusDays(1)).status==VisualProgress.Status.UNCERTAIN)
+            check(VisualProgress.compare(.9999999999,1.0,.35)==VisualProgress.Status.ON_TRACK)
         }
 '''+s[i:]
 p.write_text(s)
