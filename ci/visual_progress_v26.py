@@ -353,6 +353,12 @@ edit(nav,'        compose.onNodeWithText("Primeiro registro").assertExists()',''
         compose.onNodeWithText("Evolução do peso").assertExists()
         compose.onNodeWithText("Ritmo semanal").assertExists()
         compose.onNodeWithText("Previsão até 100 kg").assertExists()''')
+# The compact health notice can push the primary button below the fold.
+# Scroll to the real interactive node before invoking it, and await the destination.
+edit(nav,'''        compose.onNodeWithText("REGISTRAR PESAGEM").performClick()
+        compose.onNodeWithText("Peso em kg").assertExists()''','''        compose.onNodeWithText("REGISTRAR PESAGEM").performScrollTo().assertIsDisplayed().performClick()
+        compose.waitUntil(15000){compose.onAllNodesWithText("Peso em kg").fetchSemanticsNodes().isNotEmpty()}
+        compose.onNodeWithText("Peso em kg").assertExists()''')
 edit(root/"app/build.gradle.kts",'versionCode = 25; versionName = "0.20.1"','versionCode = 26; versionName = "0.21.0"')
 for p in (root/"scripts/build.sh",root/"scripts/build-windows.ps1"):
     s,n=re.subn(r'Projeto100-\d+\.\d+\.\d+-debug\.apk',"Projeto100-0.21.0-debug.apk",p.read_text())
