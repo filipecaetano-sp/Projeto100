@@ -64,6 +64,33 @@ def plan(s):
     return s
 edit(engine/"ReminderPlan.kt",plan)
 def reminder(s):
+    # Use date-specific PendingIntent identities so scheduling a new week cannot rewrite
+    # the extras of a broadcast already queued by Android.
+    s=rep(s,'Intent(c,ReminderReceiver::class.java).setAction("br.projeto100.app.REMINDER.$id").apply{if(date!=null)putExtra("scheduledDate",date.toString())}',
+        'Intent(c,ReminderReceiver::class.java).setAction("br.projeto100.app.REMINDER.$id").apply{if(date!=null){data=android.net.Uri.parse("projeto100://reminder/$id/$date");putExtra("scheduledDate",date.toString())}}')
+    s=rep(s,'''        val alarms=ReminderPlan.next(p,Instant.now(),goalReached)
+        (1..5).filter{id->alarms.none{it.id==id}}.forEach{am.cancel(pending(c,it))}
+        alarms.forEach{set(c,it.id,it.time)}''','''        val instant=Instant.now();val date=instant.atZone(ReminderPlan.zone).toLocalDate()
+        val alarms=ReminderPlan.next(p,instant,goalReached)
+        val prefs=c.getSharedPreferences("reminder_slots",Context.MODE_PRIVATE)
+        val change=prefs.edit()
+        for(id in 1..5){
+            // Remove pre-v16 legacy alarms, whose identity lacked a date.
+            am.cancel(pending(c,id))
+            val old=prefs.getString("date_$id",null)?.let{runCatching{LocalDate.parse(it)}.getOrNull()}
+            val next=alarms.firstOrNull{it.id==id}
+            val nextDate=next?.time?.toLocalDate()
+            val oldAt=prefs.getLong("at_$id",0L)
+            if(old!=null&&old!=nextDate){
+                val queuedToday=old==date&&oldAt<=instant.toEpochMilli()&&p.reminders&&!goalReached
+                if(!queuedToday)am.cancel(pending(c,id,old))
+            }
+            if(next!=null){
+                set(c,id,next.time)
+                change.putString("date_$id",nextDate.toString()).putLong("at_$id",next.time.toInstant().toEpochMilli())
+            }else change.remove("date_$id").remove("at_$id")
+        }
+        change.apply()''')
     # Recover the monthly report independently of a daily/weekly alarm, including after restart.
     a='''            when(slot){'''
     s=rep(s,a,'''            if(slot!=ReminderPlan.MONTHLY && ReminderPlan.monthlyRecovery(p,instant,reached)){
