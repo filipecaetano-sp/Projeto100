@@ -12,6 +12,7 @@ on:
       - 'ci/reminders_v14.py'
       - 'ci/progress_v15.py'
       - 'ci/audit_v16.py'
+      - 'ci/verify_android.sh'
   workflow_dispatch:
 permissions:
   contents: read
@@ -129,7 +130,7 @@ jobs:
           arch: x86_64
           profile: pixel_6
           disable-animations: false
-          script: bash ci/smoke_v13.sh
+          script: EXPECTED_VERSION=0.16.0 bash ci/verify_android.sh
       - name: Evidência visual real
         if: always()
         uses: actions/upload-artifact@v4
