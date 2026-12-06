@@ -99,6 +99,8 @@ jobs:
                   assert token.encode() in dex, "Missing APK marker: "+token
           PY
       - name: Publicar APK em release privada
+        id: release
+        continue-on-error: true
         env:
           GH_TOKEN: ${{ github.token }}
         shell: bash
@@ -115,6 +117,16 @@ jobs:
             --notes "APK compilado e assinado. Validação instrumentada registrada no run $GITHUB_RUN_ID. Faça backup antes de substituir versões com assinatura diferente." \
             --prerelease --latest=false
           echo "APK: https://github.com/$GITHUB_REPOSITORY/releases/download/$TAG/Projeto100-0.17.1.apk" >> "$GITHUB_STEP_SUMMARY"
+      - name: Distribuição alternativa por artefato
+        id: artifact
+        if: steps.release.outcome == 'failure'
+        continue-on-error: true
+        uses: actions/upload-artifact@v4
+        with:
+          name: Projeto100-0.17.1-APK
+          path: Projeto100/dist/Projeto100-0.17.1-debug.apk
+          if-no-files-found: error
+          retention-days: 1
       - name: Preparar testes locais sem artefatos
         run: |
           mkdir -p apk android-test
@@ -132,6 +144,18 @@ jobs:
           profile: pixel_6
           disable-animations: false
           script: EXPECTED_VERSION=0.17.1 bash ci/verify_android.sh
+      - name: Verificar disponibilização do APK
+        if: always()
+        env:
+          RELEASE_OUTCOME: ${{ steps.release.outcome }}
+          ARTIFACT_OUTCOME: ${{ steps.artifact.outcome }}
+        run: |
+          if [[ "$RELEASE_OUTCOME" == success || "$ARTIFACT_OUTCOME" == success ]]; then
+            echo "APK publicado" >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "Distribuição bloqueada: confira permissões de Releases e cota de artefatos." >> "$GITHUB_STEP_SUMMARY"
+            exit 1
+          fi
       - name: Resumo dos testes
         if: always()
         shell: bash
