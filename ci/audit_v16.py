@@ -53,9 +53,6 @@ edit(app/"Storage.kt",storage)
 # Reminder slots: exact primary and independent inexact backup. Do not accidentally cancel a queued
 # same-day broadcast while the evaluation observer refreshes. Recover missed monthly slot on day 1.
 def plan(s):
-    s=rep(s,'''            val d=if(at(start).isAfter(now))start else start.plusWeeks(1)
-            return if(d<=last && at(d).toLocalDate()==d)Alarm(id,at(d)) else null''','''            val d=if(at(start).isAfter(now))start else start.plusWeeks(1)
-            return if(d<=last && at(d).toLocalDate()==d)Alarm(id,at(d)) else null''') if False else s
     s=rep(s,'    fun preparation(date:LocalDate,done:Boolean)', '''    fun monthlyRecovery(p:Profile,instant:Instant,goalReached:Boolean=false):Boolean{
         val now=instant.atZone(zone)
         return p.reminders&&!goalReached&&now.dayOfMonth==1&&now.toLocalDate()<=Official.end.plusMonths(1)&&
@@ -162,6 +159,16 @@ s=s[:a]+'''    @Test fun verifiedHistoryRepairsOldBackupWithoutOverwrite()=runBl
             assertEquals(Official.origin.toString(),repo.dao.weights().first().date)
             assertEquals(155.0,repo.dao.weights().first().kg,0.001)
             assertTrue(repo.dao.audit().any{it.kind=="history_unverified_archived"})
+            val userBackup=org.json.JSONObject(old.toString())
+            val userWeights=userBackup.getJSONArray("weights")
+            for(i in 0 until userWeights.length()){
+                val item=userWeights.getJSONObject(i)
+                if(item.getString("date")==Seed.reportDate.toString())item.put("kg",154.8).put("imported",false)
+            }
+            repo.restore(userBackup.toString())
+            assertEquals(21,repo.dao.weights().size)
+            assertEquals(154.8,repo.dao.weights().first().kg,0.001)
+            repo.restore(old.toString())
             val edited=Codec.weight(repo.dao.weights().first()).copy(kg=154.9)
             repo.save(edited,edited.date);repo.initialize();assertEquals(154.9,repo.dao.weights().first().kg,0.001)
         }finally{db.close()}
@@ -173,5 +180,5 @@ s=p.read_text().replace("PREMIUM • 0.15.0","PREMIUM • 0.16.0").replace("Peso
 p.write_text(s)
 edit(root/"app/build.gradle.kts",lambda s:rep(s,'versionCode = 15; versionName = "0.15.0"','versionCode = 16; versionName = "0.16.0"'))
 edit(root/"scripts/build.sh",lambda s:s.replace("Projeto100-0.15.0-debug.apk","Projeto100-0.16.0-debug.apk"))
-edit(Path("ci/smoke_v13.sh"),lambda s:s.replace("PREMIUM • 0.15.0","PREMIUM • 0.16.0"))
+edit(Path("ci/smoke_v13.sh"),lambda s:s.replace("PREMIUM • 0.15.0","PREMIUM • 0.16.0").replace("br.projeto100.app.ReminderTest br.projeto100.app.test/","br.projeto100.app.ReminderTest,br.projeto100.app.ReplayTest br.projeto100.app.test/"))
 print("0.16: verified history migration, independent notification recovery, weekly rate and safety regressions")
