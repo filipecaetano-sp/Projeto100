@@ -17,7 +17,7 @@ def models(s):
     val lastMealMinute:Int?=null,val firstMealMinute:Int?=null,val hunger:Int?=null) {''')
     return rep(s,'        require(dailyActivity==null || dailyActivity in 1..3)','''        require(dailyActivity==null || dailyActivity in 1..3)
         require((lastMealMinute==null)==(firstMealMinute==null)) { "Informe os dois horários do intervalo alimentar concluído" }
-        require(lastMealMinute==null || lastMealMinute in 0..1439 && firstMealMinute!! in 0..1439 && firstMealMinute<=lastMealMinute) { "Informe horários de um intervalo noturno concluído de até 24 horas" }
+        require(lastMealMinute==null || lastMealMinute in 0..1439 && firstMealMinute!! in 0..1439 && firstMealMinute<lastMealMinute) { "Informe horários de um intervalo noturno concluído de até 24 horas" }
         require(hunger==null || hunger in 1..5) { "Fome deve estar entre 1 e 5" }''')
 edit(engine/"Models.kt",models)
 def storage(s):
@@ -79,7 +79,7 @@ object AdaptiveIntensification {
     fun intervalMinutes(w:Weighing):Int? {
         val a=w.lastMealMinute?:return null
         val b=w.firstMealMinute?:return null
-        if(a !in 0..1439||b !in 0..1439||b>a)return null
+        if(a !in 0..1439||b !in 0..1439||b>=a)return null
         return (1440-a+b).takeIf{it in 1..1440}
     }
     fun mealSummary(input:List<Weighing>,now:LocalDate):MealSummary {
@@ -169,7 +169,7 @@ def ui(s):
     var hunger by rememberSaveable(old?.date){mutableIntStateOf(old?.hunger?:0)}
     val symptomSet=symptomNames.split''')
     # New fields have their own fold to avoid clutter; no goal, streak or reward for fasting.
-    a=s.index('        Fold("Treino")')
+    a=s.index('        Fold("Treino",false)')
     s=s[:a]+'''        Fold("Horários alimentares e fome"){
             Small("Opcional: informe um intervalo noturno já concluído nos últimos sete dias, não uma meta.")
             Field("Última refeição (dia anterior, HH:mm)",lastMeal,{lastMeal=it.take(5)})
@@ -231,6 +231,7 @@ s=s[:i]+'''        test("AIE: horários concluídos, sem inferir duração ausen
             fails{AdaptiveIntensification.minuteOfDay("25:00")}
             fails{x.copy(firstMealMinute=null).validate(date)}
             fails{x.copy(lastMealMinute=500,firstMealMinute=600).validate(date)}
+            fails{x.copy(lastMealMinute=500,firstMealMinute=500).validate(date)}
             fails{x.copy(hunger=6).validate(date)}
             check(AdaptiveIntensification.mealSummary(listOf(x),date).medianMinutes==990)
             check(AdaptiveIntensification.mealSummary(listOf(x),date.minusDays(1)).observations==0)
@@ -241,8 +242,9 @@ s=s[:i]+'''        test("AIE: horários concluídos, sem inferir duração ausen
             val x=w.copy(symptoms=setOf(Symptom.CHEST_PAIN))
             val urgent=AdaptiveIntensification.evaluate(p,seed.dropLast(1)+x,date,null)
             check(urgent.blocked&&urgent.action.urgent)
-            val hungry=w.copy(hunger=5)
-            check(AdaptiveIntensification.evaluate(p,seed.dropLast(1)+hungry,date,null).action.title=="Revise a tolerância alimentar")
+            val hungry=w.copy(hunger=5,symptoms=setOf(Symptom.NONE),systolic=120,diastolic=80,sleep=4,fatigue=1,strength=Strength.STABLE)
+            val hungerDecision=AdaptiveIntensification.evaluate(p,seed.dropLast(1)+hungry,date,null)
+            check(hungerDecision.blocked&&hungerDecision.action.attention)
         }
         test("AIE: períodos independentes e ausência de prescrição"){
             val start=Official.weeks.first()
