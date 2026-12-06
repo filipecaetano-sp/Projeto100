@@ -116,35 +116,6 @@ jobs:
               for token in ["PREMIUM", "0.20.1", "2026-08-28", "2026-08-30", "premiumButtonPress", "history_import_v13", "tabSelection", "weigh_in_alarm_v14", "Testar alerta agora", "ProgressInsights", "milestoneProgressV15", "RELATÓRIO MENSAL", "PRÓXIMO MARCO", "history_verified_v16", "reminder_slots", "AdaptiveIntensification", "AieEvidence", "NutritionReview", "ActivityReview", "MetabolicReview", "RecoveryReview", "IntegratedReview", "mealInputError", "Expandido", "Recolhido", "Diagnóstico de recuperação", "Foco: ", "Diagnóstico metabólico", "Diagnóstico de atividade física", "Diagnóstico nutricional", "INTENSIFICAÇÃO ADAPTATIVA", "lastMealMinute", "firstMealMinute", "hunger"]:
                   assert token.encode() in dex, "Missing APK marker: "+token
           PY
-      - name: Publicar APK em release privada
-        id: release
-        continue-on-error: true
-        env:
-          GH_TOKEN: ${{ github.token }}
-        shell: bash
-        run: |
-          set -euo pipefail
-          APK=Projeto100/dist/Projeto100-0.20.1-debug.apk
-          test -s "$APK"
-          cp "$APK" Projeto100-0.20.1.apk
-          sha256sum Projeto100-0.20.1.apk > Projeto100-0.20.1.apk.sha256
-          TAG="v0.20.1-build-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
-          gh release create "$TAG" Projeto100-0.20.1.apk Projeto100-0.20.1.apk.sha256 \
-            --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
-            --title "Projeto 100 0.20.1 — build $GITHUB_RUN_NUMBER" \
-            --notes "APK compilado e assinado. Validação instrumentada registrada no run $GITHUB_RUN_ID. Faça backup antes de substituir versões com assinatura diferente." \
-            --prerelease --latest=false
-          echo "APK: https://github.com/$GITHUB_REPOSITORY/releases/download/$TAG/Projeto100-0.20.1.apk" >> "$GITHUB_STEP_SUMMARY"
-      - name: Distribuição alternativa por artefato
-        id: artifact
-        if: steps.release.outcome == 'failure'
-        continue-on-error: true
-        uses: actions/upload-artifact@v4
-        with:
-          name: Projeto100-0.20.1-APK
-          path: Projeto100/dist/Projeto100-0.20.1-debug.apk
-          if-no-files-found: error
-          retention-days: 1
       - name: Preparar testes locais sem artefatos
         run: |
           mkdir -p apk android-test
@@ -166,6 +137,7 @@ jobs:
         run: |
           if test -e /dev/kvm; then sudo chmod 666 /dev/kvm; fi
       - name: Instalar e testar em Android 35
+        id: android_test
         uses: reactivecircus/android-emulator-runner@v2
         with:
           api-level: 35
@@ -176,8 +148,37 @@ jobs:
           emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -partition-size 2048
           disable-animations: false
           script: EXPECTED_VERSION=0.20.1 bash ci/verify_android.sh
+      - name: Publicar APK validado
+        id: release
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          APK=Projeto100/dist/Projeto100-0.20.1-debug.apk
+          test -s "$APK"
+          cp "$APK" Projeto100-0.20.1.apk
+          sha256sum Projeto100-0.20.1.apk > Projeto100-0.20.1.apk.sha256
+          TAG="v0.20.1-build-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+          gh release create "$TAG" Projeto100-0.20.1.apk Projeto100-0.20.1.apk.sha256 \
+            --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
+            --title "Projeto 100 0.20.1 — build $GITHUB_RUN_NUMBER" \
+            --notes "APK compilado, assinado e aprovado nos testes Android. Validação registrada no run $GITHUB_RUN_ID. Faça backup antes de substituir versões com assinatura diferente." \
+            --prerelease --latest=false
+          echo "APK: https://github.com/$GITHUB_REPOSITORY/releases/download/$TAG/Projeto100-0.20.1.apk" >> "$GITHUB_STEP_SUMMARY"
+      - name: Distribuição alternativa por artefato
+        id: artifact
+        if: steps.release.outcome == 'failure'
+        continue-on-error: true
+        uses: actions/upload-artifact@v4
+        with:
+          name: Projeto100-0.20.1-APK
+          path: Projeto100/dist/Projeto100-0.20.1-debug.apk
+          if-no-files-found: error
+          retention-days: 1
       - name: Verificar disponibilização do APK
-        if: always()
+        if: always() && steps.android_test.outcome == 'success'
         env:
           RELEASE_OUTCOME: ${{ steps.release.outcome }}
           ARTIFACT_OUTCOME: ${{ steps.artifact.outcome }}
