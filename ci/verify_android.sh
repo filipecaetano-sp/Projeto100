@@ -22,7 +22,15 @@ dump(){
 }
 ready=0
 for i in $(seq 1 25); do
-  if dump && grep -Fq "PREMIUM • $version" visual-evidence/tree.xml && grep -Fq '155,0 kg' visual-evidence/tree.xml; then ready=1; break; fi
+  if dump; then
+    if grep -Fq "PREMIUM • $version" visual-evidence/tree.xml && grep -Fq '155,0 kg' visual-evidence/tree.xml; then ready=1; break; fi
+    if grep -Fq "Pixel Launcher isn" visual-evidence/tree.xml; then
+      echo "Infraestrutura: ANR do Pixel Launcher, preservando evidência e relançando o app."
+      cp visual-evidence/tree.xml "visual-evidence/launcher-anr-$i.xml"
+      adb shell am force-stop com.google.android.apps.nexuslauncher
+      adb shell am start -W -n br.projeto100.app/.MainActivity
+    fi
+  fi
   sleep 2
 done
 cp visual-evidence/tree.xml visual-evidence/01-inicio.xml
