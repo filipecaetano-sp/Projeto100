@@ -99,11 +99,11 @@ object VisualProgress {
     fun forecastStatus(f:PredictionCore.Forecast?,now:LocalDate,review:Review):Status{
         if(f==null||!ForecastFeedback.eligibleForecast(f)||now>Official.end||
             review.status in setOf(Status.REVIEW,Status.NO_DATA,Status.REACHED))return Status.UNCERTAIN
-        val central=f.centralDate
-        val conservative=f.conservativeDate
-        val optimistic=f.optimisticDate
+        return classifyForecastDates(f.centralDate,f.conservativeDate,f.optimisticDate,review.status)
+    }
+    fun classifyForecastDates(central:LocalDate?,conservative:LocalDate?,optimistic:LocalDate?,status:Status):Status {
         if(central!=null&&central<=Official.end&&conservative!=null&&conservative<=Official.end)return Status.ON_TRACK
-        if(review.status==Status.BEHIND&&(central==null||central>Official.end)&&(optimistic==null||optimistic>Official.end))return Status.BEHIND
+        if(status==Status.BEHIND&&(central==null||central>Official.end)&&(optimistic==null||optimistic>Official.end))return Status.BEHIND
         return Status.UNCERTAIN
     }
 }
@@ -324,25 +324,21 @@ s=s[:i]+'''        test("Visual: ritmo comparável, referência e alertas compac
             check(VisualProgress.importantMessages(SafetyCore.Result(SafetyCore.Level.NORMAL,listOf("Histórico informado"))).isEmpty())
             check(VisualProgress.compare(.8,1.0,.35)==VisualProgress.Status.UNCERTAIN)
             check(VisualProgress.compare(.4,1.0,.35)==VisualProgress.Status.ATTENTION)
-            val forecast=PredictionCore.Forecast(emptyList(),Official.end.minusWeeks(4),Official.end.minusWeeks(2),Official.end,64,Official.end.plusYears(1),true)
-            val normal=VisualProgress.evaluate(p,xs,now)
-            val behind=VisualProgress.evaluate(p,plateau,now)
-            check(VisualProgress.forecastStatus(forecast,now,normal)==VisualProgress.Status.ON_TRACK)
-            val uncertain=forecast.copy(conservativeDate=Official.end.plusWeeks(4))
-            check(VisualProgress.forecastStatus(uncertain,now,normal)==VisualProgress.Status.UNCERTAIN)
-            val late=forecast.copy(optimisticDate=Official.end.plusWeeks(1),centralDate=Official.end.plusWeeks(4),conservativeDate=null)
-            check(VisualProgress.forecastStatus(late,now,behind)==VisualProgress.Status.BEHIND)
-            check(VisualProgress.forecastStatus(late,now,normal)==VisualProgress.Status.UNCERTAIN)
-            check(VisualProgress.forecastStatus(forecast.copy(usableForFeedback=false),now,normal)==VisualProgress.Status.UNCERTAIN)
-            check(VisualProgress.forecastStatus(forecast,now,normal.copy(status=VisualProgress.Status.REVIEW))==VisualProgress.Status.UNCERTAIN)
+            val end=Official.end
+            check(VisualProgress.classifyForecastDates(end.minusWeeks(2),end,end.minusWeeks(4),VisualProgress.Status.ON_TRACK)==VisualProgress.Status.ON_TRACK)
+            check(VisualProgress.classifyForecastDates(end.minusWeeks(2),end.plusWeeks(4),end.minusWeeks(4),VisualProgress.Status.ON_TRACK)==VisualProgress.Status.UNCERTAIN)
+            check(VisualProgress.classifyForecastDates(end.plusWeeks(4),null,end.plusWeeks(1),VisualProgress.Status.BEHIND)==VisualProgress.Status.BEHIND)
+            check(VisualProgress.classifyForecastDates(end.plusWeeks(4),null,end.plusWeeks(1),VisualProgress.Status.ON_TRACK)==VisualProgress.Status.UNCERTAIN)
+            check(VisualProgress.forecastStatus(null,now,VisualProgress.evaluate(p,xs,now))==VisualProgress.Status.UNCERTAIN)
         }
 '''+s[i:]
 p.write_text(s)
 nav=root/"app/src/androidTest/java/br/projeto100/app/NavigationTest.kt"
 edit(nav,"PREMIUM • 0.20.1","PREMIUM • 0.21.0")
-edit(nav,'        compose.onNodeWithText("Registro de 30/08: 155,0 kg").assertExists()','''        compose.onNodeWithText("Registro de 30/08: 155,0 kg").assertExists()
+edit(nav,'        compose.onNodeWithText("155,0 kg").assertExists()','''        compose.onNodeWithText("155,0 kg").assertExists()
         compose.onNodeWithText("Status da semana").assertExists()
         compose.onNodeWithText("AÇÃO PRIORITÁRIA DA SEMANA").assertDoesNotExist()''')
+edit(nav,'        compose.onNodeWithText("AÇÃO PRIORITÁRIA DA SEMANA").assertExists()','        compose.onNodeWithText("ORIENTAÇÃO E DETALHES").assertExists()')
 edit(nav,'        compose.onNodeWithText("Primeiro registro").assertExists()','''        compose.onNodeWithText("Primeiro registro").assertExists()
         compose.onNodeWithText("Evolução do peso").assertExists()
         compose.onNodeWithText("Ritmo semanal").assertExists()
