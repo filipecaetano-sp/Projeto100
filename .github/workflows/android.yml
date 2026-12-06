@@ -138,6 +138,18 @@ jobs:
           mkdir -p apk android-test
           cp Projeto100/dist/Projeto100-0.18.1-debug.apk apk/
           cp Projeto100/app/build/outputs/apk/androidTest/debug/*.apk android-test/
+      - name: Liberar espaço temporário para emulador
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -s apk/Projeto100-0.18.1-debug.apk
+          test -n "$(find android-test -name '*.apk' -print -quit)"
+          df -h "$HOME"
+          # The build has finished; preserve the copied APKs and checksum.
+          # Remove only disposable generated Gradle files on the CI runner.
+          rm -rf Projeto100/app/build Projeto100/engine/build Projeto100/.gradle
+          rm -rf "$HOME/.gradle/caches"
+          df -h "$HOME"
       - name: Permitir KVM
         run: |
           if test -e /dev/kvm; then sudo chmod 666 /dev/kvm; fi
