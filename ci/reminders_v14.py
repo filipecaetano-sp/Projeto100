@@ -167,7 +167,7 @@ suspend fun reconcileReminders(c:Context,kind:Int?=null,scheduled:LocalDate?=nul
                 }
                 ReminderPlan.MONTHLY -> {
                     val month=YearMonth.from(date).minusMonths(1);val ws=measurements.filter{YearMonth.from(it.date)==month}
-                    val body=if(ws.size>=2)"\${ws.size} registros: \${fmt(ws.first().kg)} → \${fmt(ws.last().kg)} kg. Consulte sua evolução." else "Dados insuficientes para comparar o mês anterior."
+                    val body=if(ws.size>=2)"${ws.size} registros: ${fmt(ws.first().kg)} → ${fmt(ws.last().kg)} kg. Consulte sua evolução." else "Dados insuficientes para comparar o mês anterior."
                     Reminder.deliver(c,repo,slot,date.withDayOfMonth(1),"Relatório mensal · $month",body)
                 }
             }
@@ -178,7 +178,6 @@ suspend fun reconcileReminders(c:Context,kind:Int?=null,scheduled:LocalDate?=nul
 '''
 s=s.replace('import kotlinx.coroutines.*','import kotlinx.coroutines.*\nimport kotlinx.coroutines.sync.withLock')
 s=s.replace('fun batteryRestricted(c:Context)=c.getSystemService(ActivityManager::class.java)?.isBackgroundRestricted==true','fun batteryRestricted(c:Context)=Build.VERSION.SDK_INT>=28 && c.getSystemService(ActivityManager::class.java)?.isBackgroundRestricted==true')
-s=s.replace('\\\${','\${')
 p.write_text(s)
 p=app/"MainActivity.kt"
 s=p.read_text()
@@ -196,7 +195,7 @@ s=s.replace(a,'''Fold("Lembretes"){Small("Segunda: alarme principal + reforço a
 s=s.replace('Field("Hora do lembrete pendente",pendingHour','Field("Hora do aviso diário (0–23)",pendingHour')
 a='Text("Permitir alarme exato")}}'
 assert a in s
-s=s.replace(a,'''Text("Permitir alarme exato")};Small(if(Reminder.batteryRestricted(c))"Execução em segundo plano restrita. Revise a bateria nos ajustes." else "Sem restrição de segundo plano detectada.");OutlinedButton(onClick={runCatching{notificationSettings.launch(Intent(Settings.ACTION_CHANNEL_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE,c.packageName).putExtra(Settings.EXTRA_CHANNEL_ID,Reminder.WEIGH_CHANNEL))}.onFailure{error="Abra o canal Pesagem nos ajustes."}}){Text("Som e vibração da pesagem")};OutlinedButton(onClick={runCatching{notificationSettings.launch(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,Uri.parse("package:\${c.packageName}")))}.onFailure{error="Abra os ajustes do aplicativo."}}){Text("Ajustes de bateria")};OutlinedButton(onClick={runCatching{Reminder.testAlert(c)}.onSuccess{ok->error=if(ok)"Alerta de teste enviado. Confira o som e a vibração." else "Ative as notificações e o canal de pesagem."}.onFailure{error="Não foi possível publicar o teste."}}){Text("Testar alerta agora")}}''',1)
+s=s.replace(a,'''Text("Permitir alarme exato")};Small(if(Reminder.batteryRestricted(c))"Execução em segundo plano restrita. Revise a bateria nos ajustes." else "Sem restrição de segundo plano detectada.");OutlinedButton(onClick={runCatching{notificationSettings.launch(Intent(Settings.ACTION_CHANNEL_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE,c.packageName).putExtra(Settings.EXTRA_CHANNEL_ID,Reminder.WEIGH_CHANNEL))}.onFailure{error="Abra o canal Pesagem nos ajustes."}}){Text("Som e vibração da pesagem")};OutlinedButton(onClick={runCatching{notificationSettings.launch(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,Uri.parse("package:${c.packageName}")))}.onFailure{error="Abra os ajustes do aplicativo."}}){Text("Ajustes de bateria")};OutlinedButton(onClick={runCatching{Reminder.testAlert(c)}.onSuccess{ok->error=if(ok)"Alerta de teste enviado. Confira o som e a vibração." else "Ative as notificações e o canal de pesagem."}.onFailure{error="Não foi possível publicar o teste."}}){Text("Testar alerta agora")}}''',1)
 s=s.replace('PREMIUM • 0.13.0','PREMIUM • 0.14.0').replace('Interface 0.13.0 Premium','Interface 0.14.0 Premium')
 p.write_text(s)
 p=root/"app/src/main/AndroidManifest.xml"
