@@ -18,11 +18,11 @@ object ProgressInsights {
     data class Action(val title:String,val message:String,val urgent:Boolean=false,val attention:Boolean=false)
 
     private fun observations(input:List<Weighing>,now:LocalDate)=MemoryCore.normalize(input.filter{it.date<=now})
-    private fun support(xs:List<Weighing>,span:Long):Boolean =
-        xs.size>=4 && days(xs.first().date,xs.last().date)>=span &&
+    private fun support(xs:List<Weighing>,span:Long,minRecords:Int=4):Boolean =
+        xs.size>=minRecords && days(xs.first().date,xs.last().date)>=span &&
         xs.zipWithNext().none{(a,b)->days(a.date,b.date)>14}
     private fun rate(xs:List<Weighing>):Double? =
-        if(support(xs,14)) -7*StatisticalCore.trend(xs).daily else null
+        if(support(xs,14,3)) -7*StatisticalCore.trend(xs).daily else null
 
     fun signal(input:List<Weighing>,now:LocalDate):TrendSignal {
         val xs=observations(input,now)
@@ -42,6 +42,7 @@ object ProgressInsights {
         val late=clean.filter{days(it.date,last.date)<=21}
         val a=rate(early);val b=rate(late)
         val noiseThreshold=max(.15,2*t.noise*7/days(clean.first().date,clean.last().date).coerceAtLeast(14.0))
+        if(t.noise>1.5)return result(Signal.OBSERVE,"Pesagens muito variáveis","A dispersão é alta; ainda não há evidência suficiente para classificar estagnação.",r,a)
         val previous=clean.getOrNull(clean.lastIndex-1)
         val briefRise=previous!=null&&last.kg>previous.kg&&r>noiseThreshold
         return when {
@@ -125,7 +126,6 @@ a=s.index('        Panel{\n            StatusLine(if(urgent)"Atendimento urgente
 b=s.index('        Panel("Plano atual")',a)
 s=s[:a]+'''        InsightAction(s,now,details)
         MilestoneCard(s,now)
-        TrendCard(s,now)
 '''+s[b:]
 # Evolution: replace existing plain monthly list with a visual month selector.
 a=s.index('    Fold("Progresso mensal")')
@@ -230,6 +230,8 @@ s=s[:i]+'''        test("Insight: platô exige dois períodos distintos com dado
             val xs=(0..10).map{Weighing(start.plusDays(it*4L),142.0)}
             check(ProgressInsights.signal(xs,xs.last().date).signal==ProgressInsights.Signal.PLATEAU)
             check(ProgressInsights.signal(xs.takeLast(5),xs.last().date).signal!=ProgressInsights.Signal.PLATEAU)
+            val weekly=(0..6).map{Weighing(start.plusWeeks(it.toLong()),142.0)}
+            check(ProgressInsights.signal(weekly,weekly.last().date).signal==ProgressInsights.Signal.PLATEAU)
             check(ProgressInsights.signal(xs,xs.last().date.plusDays(8)).signal==ProgressInsights.Signal.INSUFFICIENT)
         }
         test("Insight: pesagem isolada não determina estagnação"){
