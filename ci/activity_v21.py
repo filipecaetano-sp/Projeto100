@@ -109,5 +109,17 @@ p.write_text(p.read_text().replace("Interface 0.18.0 Premium","Interface 0.18.1 
 p=root/"app/src/androidTest/java/br/projeto100/app/NavigationTest.kt"
 edit(p,"PREMIUM • 0.18.0","PREMIUM • 0.18.1")
 edit(root/"app/build.gradle.kts",'versionCode = 20; versionName = "0.18.0"','versionCode = 21; versionName = "0.18.1"')
-edit(root/"scripts/build.sh","Projeto100-0.18.0-debug.apk","Projeto100-0.18.1-debug.apk")
+# Normalize every versioned APK reference, including SHA256 commands, on both build platforms.
+import re
+for p in (root/"scripts/build.sh",root/"scripts/build-windows.ps1"):
+    s=p.read_text()
+    s,n=re.subn(r'Projeto100-\d+\.\d+\.\d+-debug\.apk',"Projeto100-0.18.1-debug.apk",s)
+    assert n>=2, "Expected output and checksum names in "+str(p)
+    p.write_text(s)
+# Ensure the instrumented test APK exists for the same-runner validation.
+p=root/"scripts/build.sh"
+s=p.read_text()
+if ":app:assembleDebugAndroidTest" not in s:
+    assert ":app:assembleDebug" in s
+    p.write_text(s.replace(":app:assembleDebug",":app:assembleDebug :app:assembleDebugAndroidTest",1))
 print("0.18.1: activity review and 14 locally verified regression scenarios")
