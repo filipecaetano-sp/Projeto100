@@ -17,7 +17,7 @@ def models(s):
     val lastMealMinute:Int?=null,val firstMealMinute:Int?=null,val hunger:Int?=null) {''')
     return rep(s,'        require(dailyActivity==null || dailyActivity in 1..3)','''        require(dailyActivity==null || dailyActivity in 1..3)
         require((lastMealMinute==null)==(firstMealMinute==null)) { "Informe os dois horários do intervalo alimentar concluído" }
-        require(lastMealMinute==null || lastMealMinute in 0..1439 && firstMealMinute!! in 0..1439) { "Horário alimentar inválido" }
+        require(lastMealMinute==null || lastMealMinute in 0..1439 && firstMealMinute!! in 0..1439 && firstMealMinute<=lastMealMinute) { "Informe horários de um intervalo noturno concluído de até 24 horas" }
         require(hunger==null || hunger in 1..5) { "Fome deve estar entre 1 e 5" }''')
 edit(engine/"Models.kt",models)
 def storage(s):
@@ -97,10 +97,15 @@ object AdaptiveIntensification {
         val trend=StatisticalCore.trend(xs)
         val safety=SafetyCore.evaluate(profile,xs,trend)
         val valid=e?.takeIf{it.current==w}
-        if(safety.level!=SafetyCore.Level.NORMAL||valid?.safety?.level==SafetyCore.Level.URGENT||base.urgent)
+        if(safety.level==SafetyCore.Level.URGENT||valid?.safety?.level==SafetyCore.Level.URGENT||base.urgent)
             return result(Level.CHECK,"Segurança tem prioridade sobre o prazo.",true,
-                ProgressInsights.Action("Priorize sua saúde",safety.messages.firstOrNull()?:base.message,
-                    safety.level==SafetyCore.Level.URGENT||base.urgent,true))
+                ProgressInsights.Action("Priorize sua saúde",SafetyCore.URGENT_MESSAGE,true,true))
+        if(safety.level!=SafetyCore.Level.NORMAL||valid?.safety?.level==SafetyCore.Level.REVIEW)
+            return result(Level.CHECK,"Recuperação e segurança exigem revisão.",true,
+                ProgressInsights.Action("Cuide da recuperação",safety.messages.firstOrNull()?:valid?.safety?.messages?.firstOrNull()?:base.message,attention=true))
+        if((w.hunger?:0)>=4)
+            return result(Level.CHECK,"Fome intensa informada.",true,
+                ProgressInsights.Action("Revise a tolerância alimentar","Não aumente o jejum ou a restrição para cumprir o prazo. Discuta saciedade e adequação nutricional.",attention=true))
         if(GoalPolicy.needsConfirmation(xs,trend)||signal.signal==ProgressInsights.Signal.UNUSUAL)
             return result(Level.CHECK,"Medição a confirmar.",true)
         if(GoalPolicy.reached(xs,trend))return result(Level.NORMAL,"Objetivo registrado; não gerar nova meta de perda.",true)
@@ -189,9 +194,9 @@ def ui(s):
             repeat(5){i->Box(Modifier.weight(1f).height(7.dp).clip(RoundedCornerShape(5.dp)).background(if(i<=decision.level.rank)Lilac else Border))}
         }
         Small(decision.reason)
-        if(decision.blocked)Small("Mudanças automáticas bloqueadas",Amber)
+        if(decision.blocked)Small("Revisão necessária antes de qualquer mudança",Amber)
         if(decision.gap!=null)Two("Desvio da trajetória",signed(decision.gap),"Intervalos abaixo do previsto",decision.consecutive.toString())
-        Small("Níveis de revisão, não níveis de restrição.")
+        Small("Nenhum nível altera automaticamente alimentação, jejum ou exercícios.")
     }
     Fold("Janela alimentar e tolerância"){
         Two("Intervalos informados",meals.observations.toString(),"Duração mediana observada",meals.medianMinutes?.let{"%dh %02dmin".format(it/60,it%60)}?:"—")
@@ -225,6 +230,7 @@ s=s[:i]+'''        test("AIE: horários concluídos, sem inferir duração ausen
             check(AdaptiveIntensification.minuteOfDay("21:00")==1260)
             fails{AdaptiveIntensification.minuteOfDay("25:00")}
             fails{x.copy(firstMealMinute=null).validate(date)}
+            fails{x.copy(lastMealMinute=500,firstMealMinute=600).validate(date)}
             fails{x.copy(hunger=6).validate(date)}
             check(AdaptiveIntensification.mealSummary(listOf(x),date).medianMinutes==990)
             check(AdaptiveIntensification.mealSummary(listOf(x),date.minusDays(1)).observations==0)
@@ -235,6 +241,8 @@ s=s[:i]+'''        test("AIE: horários concluídos, sem inferir duração ausen
             val x=w.copy(symptoms=setOf(Symptom.CHEST_PAIN))
             val urgent=AdaptiveIntensification.evaluate(p,seed.dropLast(1)+x,date,null)
             check(urgent.blocked&&urgent.action.urgent)
+            val hungry=w.copy(hunger=5)
+            check(AdaptiveIntensification.evaluate(p,seed.dropLast(1)+hungry,date,null).action.title=="Revise a tolerância alimentar")
         }
         test("AIE: períodos independentes e ausência de prescrição"){
             val start=Official.weeks.first()
