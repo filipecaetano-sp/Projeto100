@@ -11,6 +11,21 @@ adb install -r "$testapk"
 adb shell pm grant br.projeto100.app android.permission.POST_NOTIFICATIONS
 adb shell dumpsys package br.projeto100.app > visual-evidence/package.txt
 grep -F "versionName=$version" visual-evidence/package.txt
+# Execute instrumentation before visual smoke tests, independently of the launcher.
+adb shell am force-stop br.projeto100.app
+adb shell pm clear br.projeto100.app
+adb shell pm grant br.projeto100.app android.permission.POST_NOTIFICATIONS
+instrument_status=0
+if ! adb shell am instrument -w -r br.projeto100.app.test/androidx.test.runner.AndroidJUnitRunner | tee visual-evidence/instrumentation.txt; then
+  instrument_status=1
+fi
+if ! grep -Eq 'OK \([0-9]+ tests?\)' visual-evidence/instrumentation.txt || grep -Eq 'FAILURES!!!|INSTRUMENTATION_FAILED|Process crashed|INSTRUMENTATION_ABORTED' visual-evidence/instrumentation.txt; then
+  instrument_status=1
+fi
+echo "Instrumented test result: $instrument_status"
+adb shell am force-stop br.projeto100.app
+adb shell pm clear br.projeto100.app
+adb shell pm grant br.projeto100.app android.permission.POST_NOTIFICATIONS
 adb shell settings put global window_animation_scale 1
 adb shell settings put global transition_animation_scale 1
 adb shell settings put global animator_duration_scale 1
@@ -33,7 +48,7 @@ for i in $(seq 1 25); do
   fi
   sleep 2
 done
-cp visual-evidence/tree.xml visual-evidence/01-inicio.xml
+if [[ -f visual-evidence/tree.xml ]]; then cp visual-evidence/tree.xml visual-evidence/01-inicio.xml; fi
 adb exec-out screencap -p > visual-evidence/01-inicio.png
 if [[ "$ready" != 1 ]]; then
   echo "Falha: cabeçalho $version ou peso inicial de 155 kg não encontrado"
@@ -63,10 +78,5 @@ for pair in 'Evolução:02-evolucao' 'Estratégia:03-estrategia' 'Metas:04-metas
   cp visual-evidence/tree.xml "visual-evidence/$file.xml"
   adb exec-out screencap -p > "visual-evidence/$file.png"
 done
-adb shell am force-stop br.projeto100.app
-adb shell pm clear br.projeto100.app
-adb shell pm grant br.projeto100.app android.permission.POST_NOTIFICATIONS
-# Run all instrumented tests, including notification, backup and forecast replay.
-adb shell am instrument -w -r br.projeto100.app.test/androidx.test.runner.AndroidJUnitRunner | tee visual-evidence/instrumentation.txt
-grep -Eq 'OK \([0-9]+ tests?\)' visual-evidence/instrumentation.txt
-! grep -Eq 'FAILURES!!!|INSTRUMENTATION_FAILED|Process crashed' visual-evidence/instrumentation.txt
+# Preserve a failed instrumentation result even if the visual smoke test passed.
+exit "$instrument_status"
