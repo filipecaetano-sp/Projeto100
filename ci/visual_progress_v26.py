@@ -114,6 +114,9 @@ edit(p,'        InsightAction(s,now,details)','        CompactProgress(s,now,det
 s=p.read_text()
 s=s.replace('        else if(review)Panel{StatusLine("Segurança e recuperação",e!!.safety.messages.firstOrNull()?:e.strategy.title,Amber)}\n','')
 s=s.replace('        if(urgent)Panel{StatusLine("Atendimento urgente",SafetyCore.URGENT_MESSAGE,Red)}\n','')
+home=s.index('@Composable private fun Home(')
+at=s.index('    ScrollContent{',home)+len('    ScrollContent{')
+s=s[:at]+'\n        HomeHealthAlert(s,now)'+s[at:]
 s=s.replace('PremiumMetric("Última variação",signed(e?.actualLoss?.let{-it}),"down",Modifier.weight(1f),"Entre avaliações")','PremiumMetric("Desde a última pesagem",signed(s.weights.getOrNull(s.weights.lastIndex-1)?.let{w.kg-it.kg}),"down",Modifier.weight(1f),"Variação registrada")')
 s=s.replace('Panel("Plano atual"){Two("Calorias / dia","'+chr(36)+'{s.profile.calories} kcal","Cardio / sessão","'+chr(36)+'{s.profile.cardioMinutes} min");Small("Previsão de chegada: "+(if(prediction!=null)dateText(prediction.centralDate) else "—"))}','Fold("Plano atual"){Two("Calorias / dia","'+chr(36)+'{s.profile.calories} kcal","Cardio / sessão","'+chr(36)+'{s.profile.cardioMinutes} min")}')
 # Replace the old graph card, keeping the rest of Evolution and the existing month/history sections.
@@ -145,6 +148,13 @@ private fun usableProgressForecast(s:UiState,now:LocalDate,r:VisualProgress.Revi
     if(s.weights.any{it.date>now}||days(latest.date,now)>7||r.status in setOf(VisualProgress.Status.REVIEW,VisualProgress.Status.REACHED,VisualProgress.Status.NO_DATA))return null
     return e.forecast.takeIf{ForecastFeedback.eligibleForecast(it)&&ForecastFeedback.matchesOrigin(it,s.weights)}
 }
+@Composable private fun HomeHealthAlert(s:UiState,now:LocalDate){
+    val r=remember(s.profile,s.weights,now){VisualProgress.evaluate(s.profile,s.weights,now)}
+    val message=r.health?:return
+    Panel{
+        StatusLine(if(r.urgent)"Atendimento urgente" else "Alerta de saúde",message,if(r.urgent)Red else Amber)
+    }
+}
 @Composable private fun CompactProgress(s:UiState,now:LocalDate,details:()->Unit){
     val r=remember(s.profile,s.weights,now){VisualProgress.evaluate(s.profile,s.weights,now)}
     val forecast=usableProgressForecast(s,now,r)
@@ -155,14 +165,14 @@ private fun usableProgressForecast(s:UiState,now:LocalDate,r:VisualProgress.Revi
             TextButton(onClick=details){Text("Detalhes")}
         }
         if(r.status in setOf(VisualProgress.Status.ATTENTION,VisualProgress.Status.BEHIND)||r.status==VisualProgress.Status.NO_DATA)Small(r.detail,progressColor(r.status))
-        if(r.health!=null){
-            Small(if(r.urgent)SafetyCore.URGENT_MESSAGE else "Alerta de saúde: confira os detalhes antes de alterar a rotina.",if(r.urgent)Red else Amber)
-            Fold("Ver alerta de saúde"){Text(r.health.orEmpty(),color=if(r.urgent)Red else Amber)}
-        }
         if(r.status!=VisualProgress.Status.REVIEW&&r.status!=VisualProgress.Status.REACHED){
             Two("Ritmo observado / sem",kg(r.pace),"Referência / sem",kg(r.required))
             Small("Previsão para 100 kg: "+(forecast?.let{dateText(it.centralDate)}?:"Ainda não disponível"))
-            if(r.gap!=null)Small("Diferença para a trajetória: "+signed(r.gap)+" · peso registrado menos referência")
+            r.gap?.let{gap->Small("Diferença acumulada: "+kg(kotlin.math.abs(gap))+
+                if(gap>0)" acima do peso planejado" else if(gap<0)" abaixo do peso planejado" else " na referência")}
+            val last=s.weights.filter{it.date<=now}.maxByOrNull{it.date}
+            if(last!=null&&last.date<Official.end&&last.kg>Official.goal)
+                Small("Média matemática restante: "+kg((last.kg-Official.goal)*7/days(last.date,Official.end))+"/sem · não é uma prescrição.")
         }
     }
 }
@@ -172,13 +182,13 @@ private fun usableProgressForecast(s:UiState,now:LocalDate,r:VisualProgress.Revi
     Panel("Evolução do peso"){
         HistoryProgressChart(s.weights,shown,now)
         Row(horizontalArrangement=Arrangement.spacedBy(12.dp)){Small("● Peso registrado",Purple);Small("— Tendência histórica",MainText)}
-        Small("– – Meta planejada",Muted)
-        Small("Tendência histórica suaviza oscilações. A referência começa em 01/12/2026; não é uma previsão.")
+        Small("– – Meta planejada · faixa de comparação",Muted)
+        Small("Tendência histórica suaviza oscilações. A referência começa em 01/12/2026. A faixa é uma margem de comparação, não um limite de saúde.")
     }
     Panel("Ritmo semanal"){
         if(r.weeks.isEmpty())Small("Ainda não há duas pesagens comparáveis com intervalo de 7–8 dias após o início do plano.")
-        else WeeklyProgressBars(r.weeks.takeLast(6))
-        Small("Valores em kg por semana · verde: no ritmo; branco: oscilação; amarelo: abaixo da referência ou revisão de saúde.")
+        else WeeklyProgressBars(r.weeks.takeLast(6),r.status)
+        Small("Valores em kg por semana · verde: no ritmo; branco: oscilação; amarelo: atenção; vermelho: atraso sustentado.")
         Small("A referência é matemática, não uma perda mínima obrigatória. Não compense atrasos.")
     }
     Panel("Previsão até 100 kg"){
@@ -188,7 +198,7 @@ private fun usableProgressForecast(s:UiState,now:LocalDate,r:VisualProgress.Revi
             val status=VisualProgress.forecastStatus(forecast,now,r)
             val color=progressColor(status)
             Text(dateText(forecast.centralDate),color=color,fontSize=24.sp,fontWeight=FontWeight.Bold)
-            Small(when(status){VisualProgress.Status.ON_TRACK->"Cenários compatíveis com o prazo";VisualProgress.Status.BEHIND->"Projeção indica atraso sustentado";else->"Previsão em observação: existe incerteza"},color)
+            Small(when(status){VisualProgress.Status.ON_TRACK->"Cenários compatíveis com o prazo";VisualProgress.Status.BEHIND->"Projeção indica atraso sustentado";else->if(forecast.centralDate?.let{it>Official.end}==true)"Cenário central após o prazo; ainda há incerteza" else "Previsão em observação: existe incerteza"},color)
             if(showForecast)ForecastProgressChart(forecast,status)
             Two("Cenário mais rápido",dateText(forecast.optimisticDate),"Cenário mais lento",dateText(forecast.conservativeDate))
             Small("Prazo planejado: "+Official.end.br()+" · cenários condicionais, não garantias ou metas adicionais.")
@@ -202,7 +212,8 @@ private fun usableProgressForecast(s:UiState,now:LocalDate,r:VisualProgress.Revi
     val span=days(start,end).coerceAtLeast(1.0)
     val trend=remember(all,start,end){StatisticalCore.smoothed(all.filter{it.date<=end}.sortedBy{it.date}).filter{it.first>=start}}
     val official=remember(start,end){(listOf(maxOf(start,Official.start),minOf(end,Official.end))+Official.weeks.filter{it in start..end}).filter{it in start..end&&it in Official.start..Official.end}.distinct().sorted().map{it to Official.weight(it)}}
-    val values=ws.map{it.kg}+trend.map{it.second}+official.map{it.second}
+    val margin=remember(all,end){VisualProgress.tolerance(StatisticalCore.trend(MemoryCore.normalize(all.filter{it.date<=end})).noise)}
+    val values=ws.map{it.kg}+trend.map{it.second}+official.flatMap{listOf(it.second-margin,it.second+margin)}
     val low=(values.minOrNull()!!-2).coerceAtLeast(0.0);val high=values.maxOrNull()!!+2
     var selected by remember(ws){mutableStateOf<Weighing?>(null)}
     Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically){
@@ -220,6 +231,10 @@ private fun usableProgressForecast(s:UiState,now:LocalDate,r:VisualProgress.Revi
                 val area=Path().apply{moveTo(xy(ws.first().date,ws.first().kg).x,size.height);ws.forEach{val pt=xy(it.date,it.kg);lineTo(pt.x,pt.y)};lineTo(xy(ws.last().date,ws.last().kg).x,size.height);close()}
                 drawPath(area,Brush.verticalGradient(listOf(Purple.copy(alpha=.20f),Purple.copy(alpha=.02f))))
             }
+            if(official.size>1){
+                val band=Path().apply{official.forEachIndexed{i,p->val q=xy(p.first,p.second+margin);if(i==0)moveTo(q.x,q.y)else lineTo(q.x,q.y)};official.asReversed().forEach{val q=xy(it.first,it.second-margin);lineTo(q.x,q.y)};close()}
+                drawPath(band,Muted.copy(alpha=.10f))
+            }
             line(official,Muted,true);line(trend,MainText);line(ws.map{it.date to it.kg},Purple)
             ws.forEach{drawCircle(Lilac,3.dp.toPx(),xy(it.date,it.kg))}
             selected?.let{drawCircle(MainText,6.dp.toPx(),xy(it.date,it.kg),style=Stroke(2.dp.toPx()))}
@@ -229,7 +244,7 @@ private fun usableProgressForecast(s:UiState,now:LocalDate,r:VisualProgress.Revi
     selected?.let{w->Text(w.date.br()+" · "+kg(w.kg),color=Lilac);VisualProgress.reference(w.date)?.let{Small("Meta na data: "+kg(it)+" · diferença "+signed(w.kg-it))}}
         ?:Small("Toque em uma pesagem para ver os detalhes.")
 }
-@Composable private fun WeeklyProgressBars(weeks:List<VisualProgress.Week>){
+@Composable private fun WeeklyProgressBars(weeks:List<VisualProgress.Week>,overall:VisualProgress.Status){
     val low=minOf(0.0,weeks.minOf{min(it.actual,it.expected)})-.1
     val high=maxOf(.5,weeks.maxOf{max(it.actual,it.expected)})+.1
     Canvas(Modifier.fillMaxWidth().height(130.dp).semantics{contentDescription=weeks.joinToString("; "){it.to.br()+": "+kg(it.actual)+" observada; referência "+kg(it.expected)}}){
@@ -239,7 +254,8 @@ private fun usableProgressForecast(s:UiState,now:LocalDate,r:VisualProgress.Revi
         weeks.forEachIndexed{i,w->
             val x=slot*i+slot*.5f
             val top=min(y(w.actual),y(0.0));val height=abs(y(w.actual)-y(0.0)).coerceAtLeast(2f)
-            drawRoundRect(progressColor(w.status).copy(alpha=.85f),Offset(x-slot*.24f,top),Size(slot*.48f,height),androidx.compose.ui.geometry.CornerRadius(4.dp.toPx()))
+            val barStatus=if(i==weeks.lastIndex&&overall==VisualProgress.Status.BEHIND)overall else w.status
+            drawRoundRect(progressColor(barStatus).copy(alpha=.85f),Offset(x-slot*.24f,top),Size(slot*.48f,height),androidx.compose.ui.geometry.CornerRadius(4.dp.toPx()))
             drawLine(Lilac,Offset(x-slot*.36f,y(w.expected)),Offset(x+slot*.36f,y(w.expected)),strokeWidth=2.dp.toPx())
         }
     }
