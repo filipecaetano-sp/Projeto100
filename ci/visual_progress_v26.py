@@ -120,6 +120,13 @@ s=s.replace('        if(urgent)Panel{StatusLine("Atendimento urgente",SafetyCore
 home=s.index('@Composable private fun Home(')
 at=s.index('    ScrollContent{',home)+len('    ScrollContent{')
 s=s[:at]+'\n        HomeHealthAlert(s,now)'+s[at:]
+# Keep the primary action at the top of the dashboard, below urgent notices.
+# The full-size summary remains scrollable; no duplicate action is introduced.
+button='        Primary("REGISTRAR PESAGEM",click=add)'
+assert s.count(button)==1,"Expected one dashboard primary action"
+s=s.replace(button+'\n','',1)
+a=s.index('        Surface(shape=RoundedCornerShape(30.dp)',s.index('@Composable private fun Home('))
+s=s[:a]+button+'\n'+s[a:]
 s=s.replace('PremiumMetric("Última variação",signed(e?.actualLoss?.let{-it}),"down",Modifier.weight(1f),"Entre avaliações")','PremiumMetric("Desde a última pesagem",signed(s.weights.getOrNull(s.weights.lastIndex-1)?.let{w.kg-it.kg}),"down",Modifier.weight(1f),"Variação registrada")')
 s=s.replace('Panel("Plano atual"){Two("Calorias / dia","'+chr(36)+'{s.profile.calories} kcal","Cardio / sessão","'+chr(36)+'{s.profile.cardioMinutes} min");Small("Previsão de chegada: "+(if(prediction!=null)dateText(prediction.centralDate) else "—"))}','Fold("Plano atual"){Two("Calorias / dia","'+chr(36)+'{s.profile.calories} kcal","Cardio / sessão","'+chr(36)+'{s.profile.cardioMinutes} min")}')
 # Replace the old graph card, keeping the rest of Evolution and the existing month/history sections.
