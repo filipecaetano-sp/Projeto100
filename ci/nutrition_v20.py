@@ -74,8 +74,8 @@ with p.open("a") as out:
         if(review==null)Small("Aguardando avaliação atualizada.")
         else{
             StatusLine(review.title,review.detail,if(review.status==NutritionReview.Status.SAFETY||review.status==NutritionReview.Status.REVIEW)Amber else Lilac)
-            if(review.medianCalories!=null){
-                Two("Plano registrado",""+review.plan+" kcal/dia","Mediana dos relatos",fmt(review.medianCalories,0)+" kcal/dia")
+            review.medianCalories?.let{median->
+                Two("Plano registrado",""+review.plan+" kcal/dia","Mediana dos relatos",fmt(median,0)+" kcal/dia")
             }
             Two("Relatos independentes",review.reports.toString(),"Proteína observada",review.medianProtein?.let{fmt(it,0)+" g/dia"}?:"—")
             Small("Proteína: "+review.proteinReports+" relatos válidos. Mediana de médias semanais informadas, não uma medição de gasto ou massa muscular.")
