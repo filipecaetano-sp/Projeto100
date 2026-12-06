@@ -166,7 +166,7 @@ private fun usableProgressForecast(s:UiState,now:LocalDate,r:VisualProgress.Revi
         }
         if(r.status in setOf(VisualProgress.Status.ATTENTION,VisualProgress.Status.BEHIND)||r.status==VisualProgress.Status.NO_DATA)Small(r.detail,progressColor(r.status))
         if(r.status!=VisualProgress.Status.REVIEW&&r.status!=VisualProgress.Status.REACHED){
-            Two("Ritmo observado / sem",kg(r.pace),"Referência / sem",kg(r.required))
+            Two("Perda estimada / sem",kg(r.pace),"Referência / sem",kg(r.required))
             Small("Previsão para 100 kg: "+(forecast?.let{dateText(it.centralDate)}?:"Ainda não disponível"))
             r.gap?.let{gap->Small("Diferença acumulada: "+kg(kotlin.math.abs(gap))+
                 if(gap>0)" acima do peso planejado" else if(gap<0)" abaixo do peso planejado" else " na referência")}
@@ -180,8 +180,9 @@ private fun usableProgressForecast(s:UiState,now:LocalDate,r:VisualProgress.Revi
     val r=remember(s.profile,s.weights,now){VisualProgress.evaluate(s.profile,s.weights,now)}
     val forecast=usableProgressForecast(s,now,r)
     Panel("Evolução do peso"){
-        HistoryProgressChart(s.weights,shown,now)
+        HistoryProgressChart(s.weights,shown,now,r)
         Row(horizontalArrangement=Arrangement.spacedBy(12.dp)){Small("● Peso registrado",Purple);Small("— Tendência histórica",MainText)}
+        Small("Cor da tendência: verde no ritmo · branco em observação · amarelo atenção · vermelho atraso.")
         Small("– – Meta planejada · faixa de comparação",Muted)
         Small("Tendência histórica suaviza oscilações. A referência começa em 01/12/2026. A faixa é uma margem de comparação, não um limite de saúde.")
     }
@@ -205,7 +206,7 @@ private fun usableProgressForecast(s:UiState,now:LocalDate,r:VisualProgress.Revi
         }
     }
 }
-@Composable private fun HistoryProgressChart(all:List<Weighing>,shown:List<Weighing>,now:LocalDate){
+@Composable private fun HistoryProgressChart(all:List<Weighing>,shown:List<Weighing>,now:LocalDate,review:VisualProgress.Review){
     val ws=remember(shown,now){shown.filter{it.date<=now}.sortedBy{it.date}}
     if(ws.isEmpty()){Small("Sem pesagens no período.");return}
     val start=ws.first().date;val end=ws.last().date
@@ -235,7 +236,13 @@ private fun usableProgressForecast(s:UiState,now:LocalDate,r:VisualProgress.Revi
                 val band=Path().apply{official.forEachIndexed{i,p->val q=xy(p.first,p.second+margin);if(i==0)moveTo(q.x,q.y)else lineTo(q.x,q.y)};official.asReversed().forEach{val q=xy(it.first,it.second-margin);lineTo(q.x,q.y)};close()}
                 drawPath(band,Muted.copy(alpha=.10f))
             }
-            line(official,Muted,true);line(trend,MainText);line(ws.map{it.date to it.kg},Purple)
+            line(official,Muted,true)
+            trend.zipWithNext().forEach{(a,b)->
+                val week=review.weeks.firstOrNull{a.first>=it.from&&b.first<=it.to}
+                val status=if(week!=null&&week==review.weeks.lastOrNull()&&review.status==VisualProgress.Status.BEHIND)review.status else week?.status
+                drawLine(status?.let(::progressColor)?:MainText,xy(a.first,a.second),xy(b.first,b.second),strokeWidth=2.8.dp.toPx(),cap=StrokeCap.Round)
+            }
+            line(ws.map{it.date to it.kg},Purple)
             ws.forEach{drawCircle(Lilac,3.dp.toPx(),xy(it.date,it.kg))}
             selected?.let{drawCircle(MainText,6.dp.toPx(),xy(it.date,it.kg),style=Stroke(2.dp.toPx()))}
         }
@@ -317,10 +324,29 @@ s=s[:i]+'''        test("Visual: ritmo comparável, referência e alertas compac
             check(VisualProgress.importantMessages(SafetyCore.Result(SafetyCore.Level.NORMAL,listOf("Histórico informado"))).isEmpty())
             check(VisualProgress.compare(.8,1.0,.35)==VisualProgress.Status.UNCERTAIN)
             check(VisualProgress.compare(.4,1.0,.35)==VisualProgress.Status.ATTENTION)
+            val forecast=PredictionCore.Forecast(emptyList(),Official.end.minusWeeks(4),Official.end.minusWeeks(2),Official.end,64,Official.end.plusYears(1),true)
+            val normal=VisualProgress.evaluate(p,xs,now)
+            val behind=VisualProgress.evaluate(p,plateau,now)
+            check(VisualProgress.forecastStatus(forecast,now,normal)==VisualProgress.Status.ON_TRACK)
+            val uncertain=forecast.copy(conservativeDate=Official.end.plusWeeks(4))
+            check(VisualProgress.forecastStatus(uncertain,now,normal)==VisualProgress.Status.UNCERTAIN)
+            val late=forecast.copy(optimisticDate=Official.end.plusWeeks(1),centralDate=Official.end.plusWeeks(4),conservativeDate=null)
+            check(VisualProgress.forecastStatus(late,now,behind)==VisualProgress.Status.BEHIND)
+            check(VisualProgress.forecastStatus(late,now,normal)==VisualProgress.Status.UNCERTAIN)
+            check(VisualProgress.forecastStatus(forecast.copy(usableForFeedback=false),now,normal)==VisualProgress.Status.UNCERTAIN)
+            check(VisualProgress.forecastStatus(forecast,now,normal.copy(status=VisualProgress.Status.REVIEW))==VisualProgress.Status.UNCERTAIN)
         }
 '''+s[i:]
 p.write_text(s)
-edit(root/"app/src/androidTest/java/br/projeto100/app/NavigationTest.kt","PREMIUM • 0.20.1","PREMIUM • 0.21.0")
+nav=root/"app/src/androidTest/java/br/projeto100/app/NavigationTest.kt"
+edit(nav,"PREMIUM • 0.20.1","PREMIUM • 0.21.0")
+edit(nav,'        compose.onNodeWithText("Registro de 30/08: 155,0 kg").assertExists()','''        compose.onNodeWithText("Registro de 30/08: 155,0 kg").assertExists()
+        compose.onNodeWithText("Status da semana").assertExists()
+        compose.onNodeWithText("AÇÃO PRIORITÁRIA DA SEMANA").assertDoesNotExist()''')
+edit(nav,'        compose.onNodeWithText("Primeiro registro").assertExists()','''        compose.onNodeWithText("Primeiro registro").assertExists()
+        compose.onNodeWithText("Evolução do peso").assertExists()
+        compose.onNodeWithText("Ritmo semanal").assertExists()
+        compose.onNodeWithText("Previsão até 100 kg").assertExists()''')
 edit(root/"app/build.gradle.kts",'versionCode = 25; versionName = "0.20.1"','versionCode = 26; versionName = "0.21.0"')
 for p in (root/"scripts/build.sh",root/"scripts/build-windows.ps1"):
     s,n=re.subn(r'Projeto100-\d+\.\d+\.\d+-debug\.apk',"Projeto100-0.21.0-debug.apk",p.read_text())
