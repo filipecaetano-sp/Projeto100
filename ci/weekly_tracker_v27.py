@@ -116,8 +116,8 @@ s=s[:a]+'''@Composable fun ProjectApp(vm:ProjectViewModel){
     val state by vm.state.collectAsStateWithLifecycle()
     val saving by vm.saving.collectAsStateWithLifecycle()
     val snack=remember{SnackbarHostState()}
-    var tab by rememberSaveable{mutableIntStateOf(0)}
-    var page by rememberSaveable{mutableStateOf("")}
+    var tab by rememberSaveable("weekly-tracker-tab"){mutableIntStateOf(0)}
+    var page by rememberSaveable("weekly-tracker-page"){mutableStateOf("")}
     var editDate by rememberSaveable{mutableStateOf<String?>(null)}
     var civilDate by remember{mutableStateOf(today())}
     LaunchedEffect(Unit){while(true){civilDate=today();kotlinx.coroutines.delay(30000)}}
@@ -325,7 +325,7 @@ private fun lossText(x:Double)=if(x>=0)kg(x) else "+"+kg(-x)+" (ganho)"
     if(confirm)AlertDialog(onDismissRequest={confirm=false},title={Text("Restaurar backup?")},text={Text("Substituirá o histórico atual. Exporte um backup antes.")},confirmButton={TextButton(onClick={confirm=false;restore.launch(arrayOf("application/octet-stream","*/*"))}){Text("Restaurar")}},dismissButton={TextButton(onClick={confirm=false}){Text("Cancelar")}})
     ScrollContent{
         Panel("Lembrete de segunda-feira"){
-            Row(verticalAlignment=Alignment.CenterVertically){Switch(p.reminders,{vm.saveProfile(p.copy(reminders=it)){}},enabled=!saving);Spacer(Modifier.width(8.dp));Text("04:30")}
+            Row(verticalAlignment=Alignment.CenterVertically){Switch(p.reminders,{vm.saveProfile(p.copy(reminders=it)){}},enabled=!saving);Spacer(Modifier.width(8.dp));Text("%02d:%02d".format(p.reminderHour,p.reminderMinute))}
             if(Build.VERSION.SDK_INT>=33&&!allowed)TextButton(onClick={permission.launch(Manifest.permission.POST_NOTIFICATIONS)}){Text("Permitir notificações")}
             if(!allowed)Small("Confira as permissões de notificação do Android.")
         }
@@ -388,6 +388,9 @@ s=s[:i]+'''        test("WeeklyTracker: peso sem dados complementares, prazo e d
             check(WeeklyTracker.classify(.1,.8)==WeeklyTracker.Status.LOW)
             check(WeeklyTracker.classify(.8,.8)==WeeklyTracker.Status.NORMAL)
             check(WeeklyTracker.classify(1.1,.8)==WeeklyTracker.Status.HIGH)
+            check(WeeklyTracker.review(xs,now.plusWeeks(1)).stale)
+            check(WeeklyTracker.samples(xs+xs.last().copy(date=now.plusDays(1)),now.plusDays(1)).size==xs.size)
+            check(WeeklyTracker.months(xs,now).all{it.from.date<it.to.date})
         }
 '''+s[i:];p.write_text(s)
 p=root/"app/build.gradle.kts";s=p.read_text();assert 'versionCode = 26; versionName = "0.21.0"' in s;p.write_text(s.replace('versionCode = 26; versionName = "0.21.0"','versionCode = 27; versionName = "0.22.0"'))
@@ -395,12 +398,26 @@ for p in (root/"scripts/build.sh",root/"scripts/build-windows.ps1"):
     s=re.sub(r'Projeto100-\d+\.\d+\.\d+-debug\.apk',"Projeto100-0.22.0-debug.apk",p.read_text());p.write_text(s)
 # Preserve Monday reminder only; don't schedule extra advice or monthly notification.
 p=app/"Reminder.kt";s=p.read_text()
-a='val alarms=ReminderPlan.next(p,Instant.now(),goalReached)'
-assert a in s
-s=s.replace(a,a+'.filter{it.id==ReminderPlan.PRIMARY}',1);p.write_text(s)
+a='val alarms=ReminderPlan.next(p,instant,goalReached)'
+assert a in s,"v16 reminder scheduler anchor missing"
+s=s.replace(a,a+'.filter{it.id==ReminderPlan.PRIMARY}',1)
+a='val queuedToday=old==date&&oldAt<=instant.toEpochMilli()&&p.reminders&&!goalReached'
+assert a in s,"v16 queued alarm anchor missing"
+s=s.replace(a,'val queuedToday=id==ReminderPlan.PRIMARY&&old==date&&oldAt<=instant.toEpochMilli()&&p.reminders&&!goalReached',1)
+# The old receiver also recovered daily/monthly notifications on resume. Restrict delivery itself.
+start=s.index('        if(p.reminders&&!reached){',s.index('suspend fun reconcileReminders('))
+end=s.index('    }finally{Reminder.schedule(c,p,reached)}',start)
+s=s[:start]+'''        if(p.reminders&&!reached&&!done&&date==monday&&monday in Official.weeks&&
+            !now.isBefore(ReminderPlan.primaryTime(p,date))){
+            Reminder.deliver(c,repo,ReminderPlan.PRIMARY,date,"Hora da pesagem semanal",
+                if(confirm)"Confira a leitura registrada." else "Registre seu peso. De preferência, em jejum, após ir ao banheiro e antes do treino.")
+        }
+'''+s[end:]
+p.write_text(s)
 # No automatic strategy notifications in the simplified UI; keep repository transactions intact.
 p=app/"MainActivity.kt";s=p.read_text()
-s=s.replace("pendingNotice=w;refresh.value++","pendingNotice=null;refresh.value++")
+assert "pendingNotice=w;refresh.value++" in s,"Post-save notice anchor missing"
+s=s.replace("pendingNotice=w;refresh.value++","pendingNotice=null;refresh.value++",1)
 p.write_text(s)
 # UI smoke checks: all three new tabs and one-field record form.
 p=Path("ci/verify_android.sh");s=p.read_text()
