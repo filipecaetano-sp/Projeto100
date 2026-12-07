@@ -50,10 +50,23 @@ object WeeklyTracker {
         return Interval(a,b,loss,target,status)
     }
     fun intervals(xs:List<Weighing>,now:LocalDate)=samples(xs,now).zipWithNext().map{(a,b)->interval(a,b)}
+    fun months(xs:List<Weighing>,now:LocalDate):List<Interval>{
+        val groups=valid(xs,now).groupBy{YearMonth.from(it.date)}.toSortedMap()
+        return groups.mapNotNull{(month,rows)->
+            val a=groups[month.minusMonths(1)]?.lastOrNull()?:rows.first()
+            val b=rows.last()
+            if(a.date<b.date&&days(a.date,b.date)<=40)interval(a,b) else null
+        }
+    }
+    fun forecastStatus(f:Forecast):Status{
+        val fast=f.arrival(f.fast);val slow=f.arrival(f.slow)
+        return when{slow!=null&&slow<=Official.end->Status.HIGH;fast==null||fast>Official.end->Status.LOW;else->Status.NORMAL}
+    }
     fun forecast(xs:List<Weighing>,now:LocalDate):Forecast?{
         val last=valid(xs,now).lastOrNull()?:return null
         if(days(last.date,now)>8||last.kg<=Official.goal)return null
         val points=samples(xs,now).filter{days(it.date,last.date) in 0.0..84.0}
+        if(points.lastOrNull()?.date!=last.date)return null
         if(points.size<4||days(points.first().date,points.last().date)<21)return null
         if(intervals(points,now).takeLast(2).any{it.status==Status.CHECK})return null
         val pairs=points.indices.flatMap{i->(i+1 until points.size).mapNotNull{j->
@@ -70,15 +83,11 @@ object WeeklyTracker {
     fun review(xs:List<Weighing>,now:LocalDate):Review{
         val all=valid(xs,now);val last=all.lastOrNull()
         if(last==null)return Review(null,null,null,null,null,null,null,null,Status.WAIT,true,null)
-        val reps=samples(all,now)
         val recent=intervals(all,now)
         val lastWeek=recent.lastOrNull()?.takeIf{it.to.date==last.date&&it.span in 6.0..8.0}
-        val currentMonth=YearMonth.from(last.date)
-        val monthlyEnd=reps.lastOrNull{YearMonth.from(it.date)==currentMonth}
-        val monthlyStart=reps.lastOrNull{YearMonth.from(it.date)==currentMonth.minusMonths(1)}
-        val month=if(monthlyStart!=null&&monthlyEnd!=null&&days(monthlyStart.date,monthlyEnd.date)<=40)interval(monthlyStart,monthlyEnd) else null
+        val month=months(all,now).lastOrNull()?.takeIf{YearMonth.from(it.to.date)==YearMonth.from(last.date)}
         val next=if(now<=Official.end)Official.weeks.firstOrNull{it>=now&&it>last.date} else null
-        val stale=days(last.date,now)>8 || monday(last.date)<monday(now)&&now.dayOfWeek!=DayOfWeek.MONDAY
+        val stale=days(last.date,now)>8 || monday(last.date)<monday(now)
         val gap=reference(last.date)?.let{last.kg-it}
         val required=if(last.date<Official.end&&now<Official.end&&last.kg>Official.goal)(last.kg-Official.goal)*7/days(now,Official.end) else null
         val latestInterval=all.takeLast(2).takeIf{it.size==2}?.let{interval(it[0],it[1])}
@@ -181,7 +190,8 @@ private fun lossText(x:Double)=if(x>=0)kg(x) else "+"+kg(-x)+" (ganho)"
             r.gap?.takeIf{!r.stale&&r.status!=WeeklyTracker.Status.CHECK}?.let{Small(kg(abs(it)) + if(it>.05)" acima do peso planejado" else if(it<-.05)" abaixo do peso planejado" else " na referência")}
             Two("Próxima referência",kg(r.target),"Data",r.next?.br()?:"—")
             r.forecast?.let{f->
-                Small("Previsão: "+(f.arrival()?.br()?:"Sem data confiável"),trackerColor(if(f.arrival()?.let{it>Official.end}==true)WeeklyTracker.Status.LOW else WeeklyTracker.Status.NORMAL))
+                Small("Previsão: "+(f.arrival()?.br()?:"Sem data confiável"),trackerColor(WeeklyTracker.forecastStatus(f)))
+                Small(when(WeeklyTracker.forecastStatus(f)){WeeklyTracker.Status.HIGH->"Cenários dentro do prazo";WeeklyTracker.Status.LOW->"Previsão depois do prazo";else->"Prazo ainda incerto"})
             }?:Small("Previsão: aguardando histórico suficiente.")
             if(r.status==WeeklyTracker.Status.LOW&&!r.stale)Small("Acompanhe as próximas pesagens; não compense atrasos com restrições extremas.")
         }
@@ -218,6 +228,7 @@ private fun lossText(x:Double)=if(x>=0)kg(x) else "+"+kg(-x)+" (ganho)"
         Panel("Semanas"){
             val rows=WeeklyTracker.intervals(weights,now).filter{it.to.date>=start}.takeLast(if(period==0)5 else 13).asReversed()
             if(rows.isEmpty())Small("Ainda sem intervalos.")
+            else TrackerBars(rows.filter{it.span in 6.0..8.0}.take(6).asReversed(),false)
             rows.forEach{row->
                 val comparable=row.span in 6.0..8.0
                 Row(verticalAlignment=Alignment.CenterVertically){
@@ -231,14 +242,17 @@ private fun lossText(x:Double)=if(x>=0)kg(x) else "+"+kg(-x)+" (ganho)"
             }
         }
         Panel("Mês"){
-            r.month?.let{m->Two("Perda registrada",lossText(m.loss),"Perda prevista",kg(m.target));Small(m.from.date.br()+" a "+m.to.date.br()+" · parcial se o mês não terminou")}?:Small("Aguardando registros do mês anterior e atual.")
+            r.month?.let{m->Two("Perda registrada",lossText(m.loss),"Perda prevista",kg(m.target));Small(m.from.date.br()+" a "+m.to.date.br()+" · período observado")}?:Small("Aguardando registros do mês atual.")
+            val monthly=remember(weights,now){WeeklyTracker.months(weights,now).takeLast(6)}
+            TrackerBars(monthly,true)
+            Small("Barras: perda registrada; traços lilás: referência para as mesmas datas.")
         }
         Panel("Previsão até 100 kg"){
             val f=r.forecast
             if(f==null)Small("São necessárias pelo menos 4 pesagens em 3 semanas, com ritmo estável.")
             else{
                 val at=f.arrival()
-                Text(at?.br()?:"Sem data no horizonte",fontSize=24.sp,fontWeight=FontWeight.Bold,color=if(at==null||at>Official.end)Red else Green)
+                Text(at?.br()?:"Sem data no horizonte",fontSize=24.sp,fontWeight=FontWeight.Bold,color=trackerColor(WeeklyTracker.forecastStatus(f)))
                 Small("Ritmo recente estimado: "+kg(f.base.kg*(1-exp(-7*f.rate)))+"/sem")
                 TrackerChart(listOf(f.base),f,now)
                 Small("Projeção no prazo: "+kg(f.at(Official.end))+" · faixa "+kg(f.at(Official.end,f.fast))+" a "+kg(f.at(Official.end,f.slow)))
@@ -247,6 +261,23 @@ private fun lossText(x:Double)=if(x>=0)kg(x) else "+"+kg(-x)+" (ganho)"
             r.pace?.let{Small("Média matemática restante: "+kg(it)+"/sem")}
         }
     }
+}
+@Composable private fun TrackerBars(rows:List<WeeklyTracker.Interval>,monthly:Boolean){
+    if(rows.isEmpty())return
+    val low=minOf(0.0,rows.minOf{min(it.loss,it.target?:0.0)})-.1
+    val high=maxOf(.2,rows.maxOf{max(it.loss,it.target?:0.0)})+.1
+    Canvas(Modifier.fillMaxWidth().height(100.dp).semantics{contentDescription=rows.joinToString("; "){it.to.date.br()+": "+lossText(it.loss)+"; meta "+kg(it.target)}}){
+        fun y(v:Double)=((high-v)/(high-low)*size.height).toFloat()
+        val slot=size.width/rows.size
+        drawLine(Border,Offset(0f,y(0.0)),Offset(size.width,y(0.0)))
+        rows.forEachIndexed{i,w->
+            val x=slot*(i+.5f)
+            val top=min(y(w.loss),y(0.0))
+            drawRoundRect(trackerColor(w.status).copy(alpha=.85f),Offset(x-slot*.23f,top),Size(slot*.46f,abs(y(w.loss)-y(0.0)).coerceAtLeast(2f)),androidx.compose.ui.geometry.CornerRadius(3.dp.toPx()))
+            w.target?.let{drawLine(Lilac,Offset(x-slot*.35f,y(it)),Offset(x+slot*.35f,y(it)),strokeWidth=2.dp.toPx())}
+        }
+    }
+    Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceAround){rows.forEach{Small(it.to.date.format(DateTimeFormatter.ofPattern(if(monthly)"MM/yy" else "dd/MM")))}}
 }
 @Composable private fun TrackerChart(ws:List<Weighing>,f:WeeklyTracker.Forecast?,now:LocalDate){
     if(ws.isEmpty()){Small("Sem registros.");return}
@@ -257,7 +288,7 @@ private fun lossText(x:Double)=if(x>=0)kg(x) else "+"+kg(-x)+" (ganho)"
     val future=if(f!=null)(0..32).map{first.plusDays((span*it/32).roundToLong())}.distinct() else emptyList()
     val values=ws.map{it.kg}+refs.map{it.second}+future.flatMap{d->listOf(f!!.at(d,f.fast),f.at(d,f.slow))}
     val low=values.minOrNull()!!-1;val high=values.maxOrNull()!!+1
-    val color=if(f!=null&&f.arrival()?.let{it<=Official.end}==true)Green else Red
+    val color=if(f!=null)trackerColor(WeeklyTracker.forecastStatus(f)) else Purple
     Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically){
         Column(Modifier.height(170.dp).width(47.dp),verticalArrangement=Arrangement.SpaceBetween){repeat(5){Small(fmt(high-(high-low)*it/4,0))}}
         Canvas(Modifier.weight(1f).height(170.dp).semantics{contentDescription=if(f==null)"Gráfico de peso e meta" else "Gráfico de previsão e meta"}){
@@ -363,5 +394,18 @@ p=root/"app/build.gradle.kts";s=p.read_text();assert 'versionCode = 26; versionN
 for p in (root/"scripts/build.sh",root/"scripts/build-windows.ps1"):
     s=re.sub(r'Projeto100-\d+\.\d+\.\d+-debug\.apk',"Projeto100-0.22.0-debug.apk",p.read_text());p.write_text(s)
 # Preserve Monday reminder only; don't schedule extra advice or monthly notification.
-p=app/"Reminder.kt";s=p.read_text();s=s.replace('ReminderPlan.next(p,Instant.now(),goalReached).forEach','ReminderPlan.next(p,Instant.now(),goalReached).filter{it.id==1}.forEach');p.write_text(s)
+p=app/"Reminder.kt";s=p.read_text()
+a='val alarms=ReminderPlan.next(p,Instant.now(),goalReached)'
+assert a in s
+s=s.replace(a,a+'.filter{it.id==ReminderPlan.PRIMARY}',1);p.write_text(s)
+# No automatic strategy notifications in the simplified UI; keep repository transactions intact.
+p=app/"MainActivity.kt";s=p.read_text()
+s=s.replace("pendingNotice=w;refresh.value++","pendingNotice=null;refresh.value++")
+p.write_text(s)
+# UI smoke checks: all three new tabs and one-field record form.
+p=Path("ci/verify_android.sh");s=p.read_text()
+s=s.replace("""grep -Fq "PREMIUM • $version" visual-evidence/tree.xml && grep -Fq '155,0 kg' visual-evidence/tree.xml""", 'grep -Fq "Projeto 100" visual-evidence/tree.xml && grep -Fq "REGISTRAR PESAGEM" visual-evidence/tree.xml')
+s=s.replace('Falha: cabeçalho $version ou peso inicial de 155 kg não encontrado','Falha: tela inicial ou botão de pesagem não encontrado')
+s=s.replace("'Evolução:02-evolucao' 'Estratégia:03-estrategia' 'Metas:04-metas'","'Evolução:02-evolucao' 'Histórico:03-historico' 'Início:04-inicio'")
+p.write_text(s)
 print("0.22.0: weight-only weekly tracker, adaptive statistical forecast, simple navigation and backup")
