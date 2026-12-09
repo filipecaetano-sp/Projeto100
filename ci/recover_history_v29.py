@@ -85,13 +85,13 @@ s=replace(s,anchor,'''    @Test fun december07RecoveryIsIdempotentAndBackupSafe(
             upgraded.restore(backup.toString());upgraded.initialize()
             assertEquals(corrected,Codec.weight(upgraded.dao.weights().single{it.date==key}))
             // A deliberately moved record must not reappear on its old date.
-            upgraded.save(corrected.copy(date=date.plusDays(1)),date)
+            upgraded.save(corrected.copy(date=date.minusDays(1)),date)
             val moved=org.json.JSONObject(upgraded.backup())
             val movedAudit=moved.getJSONArray("audit")
             moved.put("audit",org.json.JSONArray((0 until movedAudit.length()).map{movedAudit.getJSONObject(it)}.filter{it.getString("kind")!="history_recovery_v29"}))
             upgraded.restore(moved.toString());upgraded.initialize()
             assertFalse(upgraded.dao.weights().any{it.date==key})
-            assertEquals(143.2,upgraded.dao.weights().single{it.date==date.plusDays(1).toString()}.kg,0.001)
+            assertEquals(143.2,upgraded.dao.weights().single{it.date==date.minusDays(1).toString()}.kg,0.001)
         }finally{db.close()}
     }
 '''+anchor)
