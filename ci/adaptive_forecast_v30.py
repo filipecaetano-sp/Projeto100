@@ -31,6 +31,8 @@ rep('val consecutive:Int=0)','val consecutive:Int=0,val deficitWeeks:Int=0,val f
 # Use one representative in all calculations, including historical replay: prefer Monday
 # (the earliest day of each calendar week). Preserve all actual measurements in history.
 rep('val points=(samples(all,now).filter{monday(it.date)!=monday(last.date)}+last).sortedBy{it.date}','val points=samples(all,now)')
+# Correct for the case where a newer weighing in the same week changes the forecast origin.
+rep('val short=fit(points,last.date,14)','val short=fit(points,last.date,14)')
 rep('val rawWeek=recent.lastOrNull()?.takeIf{it.to.date==last.date&&it.span in 6.0..8.0}','val rawWeek=recent.lastOrNull()?.takeIf{monday(it.to.date)==monday(last.date)&&it.span in 6.0..8.0}')
 rep('var end=last.date','var end=rawWeek?.to?.date?:last.date')
 rep('    fun forecast(xs:List<Weighing>,now:LocalDate):Forecast?{','''    private fun estimate(xs:List<Weighing>,at:LocalDate):AdaptiveForecast.Estimate? =
@@ -142,6 +144,9 @@ s=s[:i]+'''        test("AdaptiveForecast: validação temporal sem dados futuro
             check(c.count>=8&&c.monthCount>=4)
             check(kotlin.math.abs(c.weights.sum()-1)<1e-9)
             check(c.mae!!<c.baselineMae!!)
+            val replay=AdaptiveForecast.replay(xs,::fit)
+            check(replay.count>=8&&replay.adaptiveMae!!<replay.baselineMae!!)
+            check(replay.exponentialMae!=null)
             check(AdaptiveForecast.calibrate(xs.take(3),::fit).count==0)
             val m=AdaptiveForecast.model(requireNotNull(fit(xs,xs.last().date)),c)
             check(m.at(140.0,28.0)<m.at(140.0,7.0))
@@ -165,7 +170,18 @@ s=s[:i]+'''        test("AdaptiveForecast: validação temporal sem dados futuro
         }
 '''+s[i:]
 p.write_text(s)
-p=root/"app/build.gradle.kts";s=p.read_text();rep('versionCode = 29; versionName = "0.23.1"','versionCode = 30; versionName = "0.24.0"');p.write_text(s)
+p=root/"app/build.gradle.kts";s=p.read_text();rep('versionCode = 29; versionName = "0.23.1"','versionCode = 30; versionName = "0.24.0"')
+rep("android {",'''android {
+    // The same protected key signs the app and its instrumentation APK.
+    System.getenv("P100_KEYSTORE_PATH")?.takeIf{it.isNotBlank()}?.let{keyPath->
+        signingConfigs.getByName("debug").apply {
+            storeFile=file(keyPath)
+            storePassword=requireNotNull(System.getenv("P100_KEYSTORE_PASSWORD"))
+            keyAlias=requireNotNull(System.getenv("P100_KEY_ALIAS"))
+            keyPassword=requireNotNull(System.getenv("P100_KEY_PASSWORD"))
+        }
+    }''')
+p.write_text(s)
 for p in (root/"scripts/build.sh",root/"scripts/build-windows.ps1"):
     s,n=re.subn(r'Projeto100-0\.23\.1-debug\.apk',"Projeto100-0.24.0-debug.apk",p.read_text());assert n>0;p.write_text(s)
 print("0.24.0: calibrated ensemble, intermittent delays, trend history and consolidated charts")
