@@ -5,7 +5,7 @@ import kotlin.math.*
 
 /** Statistical scenarios; no estimates of individual energy intake or expenditure. */
 object AdaptiveForecast {
-    const val MAX_RATE = 0.001435762
+    val MAX_RATE = ln(1.0/.99)/7
     enum class Kind(val prior:Double,val halfLife:Double){ EXP(.45,0.0), DAMPED(.35,112.0), RECENT(.20,56.0) }
     data class Estimate(val kg:Double,val rate:Double,val recentRate:Double?,val spread:Double)
     data class Curve(val kind:Kind,val rate:Double,val weight:Double){
@@ -15,7 +15,7 @@ object AdaptiveForecast {
             val k=ln(2.0)/kind.halfLife
             return .35*d+.65*(-expm1(-k*d))/k
         }
-        fun predict(base:Double,days:Double,scale:Double=1.0):Double = base*exp(-rate*scale*exposure(days))
+        fun predict(base:Double,days:Double,scale:Double=1.0):Double = base*exp(-(rate*scale).coerceIn(-MAX_RATE,MAX_RATE)*exposure(days))
     }
     data class Calibration(val weights:List<Double>,val count:Int,val mae:Double?,val baselineMae:Double?,val monthCount:Int,val monthMae:Double?)
     data class Model(val curves:List<Curve>,val calibration:Calibration){
@@ -64,6 +64,25 @@ object AdaptiveForecast {
         val mae=if(count>0)errors.indices.sumOf{weights[it]*errors[it].average()}else null
         val monthMae=if(mCount>0)monthErrors.indices.sumOf{weights[it]*monthErrors[it].average()}else null
         return Calibration(weights,count,mae,baseline.takeIf{it.isNotEmpty()}?.average(),mCount,monthMae)
+    }
+    data class Replay(val count:Int,val adaptiveMae:Double?,val exponentialMae:Double?,val baselineMae:Double?)
+    // Independent walk-forward assessment: calibrate weights only with earlier completed outcomes.
+    fun replay(points:List<Weighing>,fit:(List<Weighing>,LocalDate)->Estimate?):Replay{
+        val rows=points.sortedBy{it.date}.distinctBy{it.date}
+        val adaptive=mutableListOf<Double>()
+        val exp=mutableListOf<Double>()
+        val naive=mutableListOf<Double>()
+        for(i in max(4,rows.size-30) until rows.lastIndex){
+            val prefix=rows.take(i+1);val origin=prefix.last();val target=rows[i+1]
+            val span=days(origin.date,target.date)
+            if(span !in 6.0..8.0)continue
+            val e=fit(prefix,origin.date)?:continue
+            val m=model(e,calibrate(prefix,fit))
+            adaptive.add(abs(m.at(e.kg,span)-target.kg))
+            exp.add(abs(Curve(Kind.EXP,rate(Kind.EXP,e),1.0).predict(e.kg,span)-target.kg))
+            naive.add(abs(origin.kg-target.kg))
+        }
+        return Replay(adaptive.size,adaptive.takeIf{it.isNotEmpty()}?.average(),exp.takeIf{it.isNotEmpty()}?.average(),naive.takeIf{it.isNotEmpty()}?.average())
     }
     fun model(e:Estimate,c:Calibration):Model = Model(Kind.values().mapIndexed{i,k->Curve(k,rate(k,e).coerceAtLeast(0.0),c.weights[i])},c)
 }
