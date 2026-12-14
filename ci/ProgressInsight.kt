@@ -38,7 +38,7 @@ object ProgressInsight {
         val xs=WeeklyTracker.valid(input,now)
         val w=xs.lastOrNull()?:return null
         val prev=xs.dropLast(1).lastOrNull()
-        val elapsed=days(Official.start,w.date)
+        val elapsed=days(Official.origin,w.date)
         val remainingDays=max(0.0,days(maxOf(w.date,now),Official.end))
         val lost=Official.original-w.kg
         val remaining=max(0.0,w.kg-Official.goal)
