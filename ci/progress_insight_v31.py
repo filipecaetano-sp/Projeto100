@@ -139,5 +139,5 @@ p.write_text(s)
 p=root/"app/src/androidTest/java/br/projeto100/app/NavigationTest.kt";s=p.read_text();s=s.replace('compose.onNodeWithText("Esta semana").assertExists()','compose.onNodeWithText("Estou dentro da meta?").assertExists()');p.write_text(s)
 p=root/"app/build.gradle.kts";s=p.read_text();rep('versionCode = 30; versionName = "0.24.0"','versionCode = 31; versionName = "0.25.0"');p.write_text(s)
 for p in (root/"scripts/build.sh",root/"scripts/build-windows.ps1"):
-    s,n=re.subn(r'Projeto100-0\\.24\\.0-debug\\.apk',"Projeto100-0.25.0-debug.apk",p.read_text());assert n>0;p.write_text(s)
+    s=p.read_text(); assert "Projeto100-0.24.0-debug.apk" in s; p.write_text(s.replace("Projeto100-0.24.0-debug.apk","Projeto100-0.25.0-debug.apk"))
 print("0.25.0: integrated progress insight, non-blocking plausible fluctuation, shared scales and calendar months")
